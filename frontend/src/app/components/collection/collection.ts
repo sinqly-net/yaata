@@ -17,6 +17,7 @@ import {UUID} from 'types/UUID';
 import {CollectionTransferModalComponent} from 'components/collection/collection-transfer-modal/collection-transfer-modal.component';
 import {RequestMoveService} from 'services/request-move.service';
 import {exportCollectionAsYaata} from 'utils/collection-transfer';
+import {OpenApiLinkModalComponent} from 'components/collection/openapi-link-modal/openapi-link-modal.component';
 
 @Component({
   selector: 'app-collection',
@@ -31,7 +32,8 @@ import {exportCollectionAsYaata} from 'utils/collection-transfer';
     RequestModalComponent,
     FolderModalComponent,
     ConfirmModalComponent,
-    CollectionTransferModalComponent
+    CollectionTransferModalComponent,
+    OpenApiLinkModalComponent
   ],
   templateUrl: './collection.html',
   styleUrl: './collection.scss',
@@ -50,6 +52,7 @@ export class Collection {
   folderModal = viewChild(FolderModalComponent);
   confirmModal = viewChild(ConfirmModalComponent);
   collectionTransferModal = viewChild(CollectionTransferModalComponent);
+  openApiLinkModal = viewChild(OpenApiLinkModalComponent);
   private readonly actionMenuTrigger = viewChild<ElementRef<HTMLButtonElement>>('actionMenuTrigger');
   private readonly actionMenu = viewChild<ElementRef<HTMLDivElement>>('actionMenu');
 
@@ -217,6 +220,14 @@ export class Collection {
 
   handleDeleteFolder(folder: Folder) {
     this.confirmModal()?.openDeleteFolder(folder);
+  }
+
+  manageOpenApiLink(folder: Folder): void {
+    this.openApiLinkModal()?.openForFolder(folder);
+  }
+
+  onOpenApiLinkChanged(): void {
+    this.globalSelectionStore.reloadWorkspaces();
   }
 
   handleRenameRequest(request: RequestType) {

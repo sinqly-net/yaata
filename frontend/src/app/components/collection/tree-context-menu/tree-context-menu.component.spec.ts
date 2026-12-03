@@ -52,6 +52,13 @@ describe('TreeContextMenuComponent', () => {
     expect(component.targetType()).toBe('folder');
     expect(component.targetFolder()).toBe(mockFolder);
 
+    let linkedFolder: Folder | null = null;
+    component.openApiLinkAction.subscribe((folder) => (linkedFolder = folder));
+    component.triggerOpenApiLink();
+    expect(linkedFolder).toBe(mockFolder);
+    expect(component.isOpen()).toBe(false);
+
+    component.openForFolder(mouseEvent, mockFolder);
     let emittedFolder: Folder | null = null;
     component.createRequestInFolder.subscribe((f) => (emittedFolder = f));
 

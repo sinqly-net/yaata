@@ -15,6 +15,7 @@ class Request(BaseTableEntity):
     query_params = Column(JSON, nullable=True)
     headers = Column(JSON, nullable=True)
     method = Column(String, default=HttpMethod.GET.value, nullable=False)  # enum HttpMethod
+    openapi_key = Column(String, nullable=True)
     folder_id: Mapped[UUID] = mapped_column(ForeignKey("folder.id"))
     folder: Mapped["Folder"] = relationship(back_populates="requests", lazy="selectin")
     history: Mapped[List["RequestHistory"]] = relationship(back_populates="request", lazy="selectin")

@@ -33,6 +33,7 @@ export class TreeContextMenuComponent {
   renameFolderAction = output<Folder>();
   dissolveFolderAction = output<Folder>();
   deleteFolderAction = output<Folder>();
+  openApiLinkAction = output<Folder>();
 
   // Request Actions
   renameRequestAction = output<Request>();
@@ -68,7 +69,7 @@ export class TreeContextMenuComponent {
 
   private calcPosition(x: number, y: number) {
     const menuWidth = 210;
-    const menuHeight = 220;
+    const menuHeight = 270;
     const windowWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
     const windowHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
 
@@ -128,6 +129,14 @@ export class TreeContextMenuComponent {
     const folder = this.targetFolder();
     if (folder) {
       this.deleteFolderAction.emit(folder);
+    }
+    this.close();
+  }
+
+  triggerOpenApiLink() {
+    const folder = this.targetFolder();
+    if (folder) {
+      this.openApiLinkAction.emit(folder);
     }
     this.close();
   }

@@ -7,4 +7,7 @@ export interface Folder extends Base {
   name: string;
   folders: Folder[];
   requests: Request[];
+  openapi_url?: string | null;
+  openapi_source_url?: string | null;
+  openapi_tag?: string | null;
 }

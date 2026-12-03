@@ -40,6 +40,19 @@
 
       <button
         type="button"
+        (click)="triggerOpenApiLink()"
+        class="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-700/80 hover:text-white text-slate-300 transition-colors text-left cursor-pointer group"
+      >
+        <svg class="w-4 h-4 text-sky-400 group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 010 5.656l-3 3a4 4 0 01-5.656-5.656l1.5-1.5m3.5-1.5a4 4 0 015.656-5.656l3 3a4 4 0 01-5.656 5.656l-1.5 1.5" />
+        </svg>
+        <span>{{ targetFolder()?.openapi_url ? 'OpenAPI-Verknüpfung verwalten' : 'OpenAPI-URL verknüpfen' }}</span>
+      </button>
+
+      <div class="my-1 border-t border-slate-700/60"></div>
+
+      <button
+        type="button"
         (click)="triggerRenameFolder()"
         class="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-700/80 hover:text-white text-slate-300 transition-colors text-left cursor-pointer group"
       >

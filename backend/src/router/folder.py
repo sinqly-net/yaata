@@ -1,5 +1,7 @@
 import uuid
+import hashlib
 from datetime import datetime
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,7 +14,13 @@ from models.folder import Folder
 from models.request import Request
 from models.request_history import RequestHistory
 from models.user import User
-from schemas.folder import FolderDTO, FolderCreateDTO, FolderUpdateDTO
+from schemas.folder import (
+    FolderDTO,
+    FolderCreateDTO,
+    FolderUpdateDTO,
+    OpenApiLinkDTO,
+    OpenApiSyncDTO,
+)
 from utils.current_user import get_current_user
 from utils.workspace_permissions import (
     require_collection_access,
@@ -20,6 +28,208 @@ from utils.workspace_permissions import (
 )
 
 router = APIRouter(prefix="/folder", tags=["FOLDER"])
+
+
+def _validate_openapi_url(url: str) -> str:
+    value = url.strip()
+    try:
+        parsed = urlsplit(value)
+        valid_port = parsed.port is None or 1 <= parsed.port <= 65535
+    except ValueError:
+        valid_port = False
+        parsed = urlsplit("")
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or not valid_port:
+        raise HTTPException(status_code=400, detail="OpenAPI URL must be a valid HTTP(S) URL without credentials")
+    return value
+
+
+async def _get_openapi_folder(folder_id: UUID, user: User, db: AsyncSession, *, write: bool = True) -> Folder:
+    folder = await db.get(Folder, folder_id)
+    if not folder:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    await require_folder_access(folder.id, user.id, db, write=write)
+    return folder
+
+
+def _openapi_key(source_url: str, tag: str, method: str, path: str) -> str:
+    value = "\0".join((source_url, tag, method.upper(), path))
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+async def _get_descendant_folder_ids(folder_id: UUID, db: AsyncSession) -> set[UUID]:
+    folder_ids = {folder_id}
+    frontier = [folder_id]
+    while frontier:
+        result = await db.execute(select(Folder.id).where(Folder.parent_id.in_(frontier)))
+        children = list(result.scalars().all())
+        new_children = [child_id for child_id in children if child_id not in folder_ids]
+        folder_ids.update(new_children)
+        frontier = new_children
+    return folder_ids
+
+
+async def _clear_openapi_mappings(folder_id: UUID, db: AsyncSession, updated_at: datetime) -> None:
+    folder_ids = await _get_descendant_folder_ids(folder_id, db)
+    folder_result = await db.execute(
+        select(Folder).where(
+            Folder.id.in_(folder_ids),
+            Folder.id != folder_id,
+            Folder.openapi_tag.is_not(None),
+        )
+    )
+    for tag_folder in folder_result.scalars().all():
+        tag_folder.openapi_tag = None
+        tag_folder.updated_at = updated_at
+
+    request_result = await db.execute(
+        select(Request).where(
+            Request.folder_id.in_(folder_ids),
+            Request.openapi_key.is_not(None),
+        )
+    )
+    for request in request_result.scalars().all():
+        request.openapi_key = None
+        request.updated_at = updated_at
+
+
+@router.put("/{folder_id}/openapi", response_model=FolderDTO)
+async def link_openapi(
+    folder_id: UUID,
+    data: OpenApiLinkDTO,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    folder = await _get_openapi_folder(folder_id, user, db)
+    new_url = _validate_openapi_url(data.url)
+    now = datetime.now()
+    if folder.openapi_source_url and folder.openapi_source_url != new_url:
+        await _clear_openapi_mappings(folder.id, db, now)
+    folder.openapi_url = new_url
+    folder.openapi_source_url = new_url
+    folder.updated_at = now
+    await db.commit()
+    await db.refresh(folder)
+    return folder
+
+
+@router.delete("/{folder_id}/openapi", response_model=FolderDTO)
+async def unlink_openapi(
+    folder_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    folder = await _get_openapi_folder(folder_id, user, db)
+    folder.openapi_url = None
+    folder.updated_at = datetime.now()
+    await db.commit()
+    await db.refresh(folder)
+    return folder
+
+
+@router.post("/{folder_id}/openapi/sync")
+async def sync_openapi(
+    folder_id: UUID,
+    data: OpenApiSyncDTO,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    folder = await _get_openapi_folder(folder_id, user, db)
+    if not folder.openapi_url:
+        raise HTTPException(status_code=400, detail="Folder has no linked OpenAPI URL")
+
+    folder_ids = await _get_descendant_folder_ids(folder.id, db)
+    operations_by_key: dict[str, tuple[str, object]] = {}
+    for operation in data.operations:
+        method = operation.method.upper()
+        if method not in {"GET", "PUT", "POST", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE", "CONNECT"}:
+            raise HTTPException(status_code=400, detail=f"Unsupported HTTP method: {method}")
+        if not operation.path.startswith("/"):
+            raise HTTPException(status_code=400, detail="OpenAPI operation paths must start with /")
+        request_url = _validate_openapi_url(operation.url)
+        tags = list(dict.fromkeys(tag.strip() for tag in operation.tags if tag.strip())) or ["__untagged__"]
+        for tag in tags:
+            key = _openapi_key(folder.openapi_url, tag, method, operation.path)
+            operations_by_key[key] = (tag, operation.model_copy(update={"method": method, "url": request_url}))
+
+    existing_requests: dict[str, Request] = {}
+    if operations_by_key:
+        result = await db.execute(
+            select(Request).where(
+                Request.folder_id.in_(folder_ids),
+                Request.openapi_key.in_(operations_by_key.keys()),
+            )
+        )
+        for request in result.scalars().all():
+            existing_requests.setdefault(request.openapi_key, request)
+
+    created = 0
+    updated = 0
+    unchanged = 0
+    now = datetime.now()
+    try:
+        tag_folders: dict[str, Folder] = {}
+        for key, (tag, operation) in operations_by_key.items():
+            tag_folder = tag_folders.get(tag)
+            if tag_folder is None:
+                result = await db.execute(
+                    select(Folder).where(Folder.parent_id == folder.id, Folder.openapi_tag == tag)
+                )
+                tag_folder = result.scalars().first()
+                if tag_folder is None:
+                    tag_name = "Ohne Tag" if tag == "__untagged__" else tag
+                    tag_folder = Folder(
+                        id=uuid.uuid4(),
+                        name=tag_name,
+                        parent_id=folder.id,
+                        collection_id=None,
+                        openapi_tag=tag,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                    db.add(tag_folder)
+                    await db.flush()
+                tag_folders[tag] = tag_folder
+
+            request = existing_requests.get(key)
+            values = {
+                "name": operation.name.strip() or f"{operation.method} {operation.path}",
+                "url": operation.url,
+                "method": operation.method,
+                "headers": operation.headers or [],
+                "query_params": operation.query_params or [],
+                "body": operation.body,
+            }
+            if request is None:
+                request = Request(
+                    id=uuid.uuid4(),
+                    folder_id=tag_folder.id,
+                    openapi_key=key,
+                    created_at=now,
+                    updated_at=now,
+                    **values,
+                )
+                db.add(request)
+                existing_requests[key] = request
+                created += 1
+                continue
+
+            changed = False
+            for field, value in values.items():
+                if getattr(request, field) != value:
+                    setattr(request, field, value)
+                    changed = True
+            if changed:
+                request.updated_at = now
+                updated += 1
+            else:
+                unchanged += 1
+
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+
+    return {"created": created, "updated": updated, "unchanged": unchanged}
 
 
 @router.post("", response_model=FolderDTO)

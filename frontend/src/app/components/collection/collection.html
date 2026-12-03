@@ -180,6 +180,7 @@
   (renameFolderAction)="handleRenameFolder($event)"
   (dissolveFolderAction)="handleDissolveFolder($event)"
   (deleteFolderAction)="handleDeleteFolder($event)"
+  (openApiLinkAction)="manageOpenApiLink($event)"
   (renameRequestAction)="handleRenameRequest($event)"
   (duplicateRequestAction)="handleDuplicateRequest($event)"
   (deleteRequestAction)="handleDeleteRequest($event)"
@@ -190,3 +191,4 @@
 <app-folder-modal (saved)="onFolderSaved($event)"></app-folder-modal>
 <app-confirm-modal (confirmed)="onActionConfirmed($event)"></app-confirm-modal>
 <app-collection-transfer-modal></app-collection-transfer-modal>
+<app-openapi-link-modal (changed)="onOpenApiLinkChanged()"></app-openapi-link-modal>

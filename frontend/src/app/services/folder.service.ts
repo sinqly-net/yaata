@@ -1,9 +1,10 @@
 import {inject, Injectable} from '@angular/core';
 import {HttpClient} from '@angular/common/http';
-import {Observable} from 'rxjs';
+import {firstValueFrom, Observable} from 'rxjs';
 import {environment} from 'root/environments/environment';
 import {Folder} from 'types/Folder';
 import {UUID} from 'types/UUID';
+import {OpenApiOperation, parseOpenApiSpec} from 'utils/openapi';
 
 export interface CreateFolderPayload {
   name: string;
@@ -13,6 +14,12 @@ export interface CreateFolderPayload {
 
 export interface UpdateFolderPayload {
   name: string;
+}
+
+export interface OpenApiSyncReport {
+  created: number;
+  updated: number;
+  unchanged: number;
 }
 
 @Injectable({
@@ -44,5 +51,40 @@ export class FolderService {
     return this.http.post<{ message: string; id: UUID }>(`${this.backendUrl}/folder/${folderId}/dissolve`, {}, {
       withCredentials: true
     });
+  }
+
+  linkOpenApi(folderId: UUID, url: string): Observable<Folder> {
+    return this.http.put<Folder>(`${this.backendUrl}/folder/${folderId}/openapi`, {url}, {
+      withCredentials: true
+    });
+  }
+
+  unlinkOpenApi(folderId: UUID): Observable<Folder> {
+    return this.http.delete<Folder>(`${this.backendUrl}/folder/${folderId}/openapi`, {
+      withCredentials: true
+    });
+  }
+
+  async syncOpenApi(folderId: UUID, specUrl: string): Promise<OpenApiSyncReport> {
+    let response: Response;
+    try {
+      response = await fetch(specUrl, {credentials: 'omit', mode: 'cors'});
+    } catch {
+      throw new Error('Die OpenAPI-Datei konnte nicht abgerufen werden. Prüfe die URL und die CORS-Freigabe des Webservers.');
+    }
+    if (!response.ok) throw new Error(`Abruf der OpenAPI-Datei fehlgeschlagen (HTTP ${response.status}).`);
+
+    let document: unknown;
+    try {
+      document = await response.json();
+    } catch {
+      throw new Error('Der Webserver hat keine gültige JSON-Datei geliefert.');
+    }
+    const operations: OpenApiOperation[] = parseOpenApiSpec(document, response.url || specUrl);
+    return firstValueFrom(this.http.post<OpenApiSyncReport>(
+      `${this.backendUrl}/folder/${folderId}/openapi/sync`,
+      {operations},
+      {withCredentials: true},
+    ));
   }
 }

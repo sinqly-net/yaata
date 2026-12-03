@@ -9,6 +9,9 @@ from .db import BaseTableEntity
 class Folder(BaseTableEntity):
     __tablename__ = "folder"
     name = Column(String)
+    openapi_url = Column(String, nullable=True)
+    openapi_source_url = Column(String, nullable=True)
+    openapi_tag = Column(String, nullable=True)
 
     folders: Mapped[List["Folder"]] = relationship(back_populates="parent", lazy="selectin")
     parent_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("folder.id"))

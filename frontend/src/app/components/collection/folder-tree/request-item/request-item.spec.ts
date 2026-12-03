@@ -42,6 +42,7 @@ describe('RequestItem', () => {
     component = fixture.componentInstance;
     componentRef = fixture.componentRef;
     componentRef.setInput('request', mockRequest);
+    componentRef.setInput('folderId', 'folder-1');
     componentRef.setInput('margin_index', 0);
     fixture.detectChanges();
   });
@@ -51,6 +52,13 @@ describe('RequestItem', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.textContent).toContain('GET');
     expect(compiled.textContent).toContain('Get Users List');
+  });
+
+  it('should expose the request row as a draggable source', () => {
+    const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+
+    expect(button.getAttribute('draggable')).toBe('true');
+    expect(button.getAttribute('aria-grabbed')).toBe('false');
   });
 
   it('should call setRequest on CurrentRequestStore when clicked', () => {

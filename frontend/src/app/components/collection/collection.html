@@ -8,7 +8,7 @@
   <!-- Sidebar File Tree (Collapsible) -->
   @if (isSidebarOpen()) {
     <aside class="w-64 lg:w-72 shrink-0 bg-slate-800/80 border border-slate-700/80 rounded-xl p-2.5 flex flex-col h-full min-h-0 overflow-hidden shadow-sm backdrop-blur-sm transition-all duration-200">
-      <!-- Clean Folder Tree Header with Action Buttons & Collapse -->
+      <!-- Folder Tree Header with Actions Menu & Collapse -->
       <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 px-1 text-slate-400 shrink-0">
         <div class="flex items-center gap-1.5 truncate">
           <svg class="w-4 h-4 text-sky-400 shrink-0" fill="currentColor" viewBox="0 0 20 20">
@@ -18,31 +18,89 @@
         </div>
 
         <div class="flex items-center gap-1 shrink-0">
-          <!-- Create Request Button -->
-          <button
-            type="button"
-            (click)="openNewRequestModal()"
-            class="p-1 text-slate-400 hover:text-emerald-400 hover:bg-slate-700/70 rounded transition-colors cursor-pointer"
-            title="Neue Anfrage anlegen"
-          >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-            </svg>
-          </button>
+          <div class="relative">
+            <button
+              #actionMenuTrigger
+              type="button"
+              (click)="toggleActionsMenu()"
+              (keydown)="onActionMenuTriggerKeydown($event)"
+              [attr.aria-expanded]="isActionsMenuOpen()"
+              aria-haspopup="menu"
+              aria-controls="collection-actions-menu"
+              aria-label="Collection-Aktionen öffnen"
+              title="Collection-Aktionen"
+              class="p-1 text-slate-400 hover:text-sky-400 hover:bg-slate-700/70 rounded transition-colors cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
 
-          <!-- Create Folder Button -->
-          <button
-            type="button"
-            (click)="openNewFolderModal()"
-            class="p-1 text-slate-400 hover:text-amber-400 hover:bg-slate-700/70 rounded transition-colors cursor-pointer"
-            title="Neuen Ordner anlegen"
-          >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 13h6m-3-3v6m-9 1V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
-            </svg>
-          </button>
+            @if (isActionsMenuOpen()) {
+              <div
+                #actionMenu
+                id="collection-actions-menu"
+                role="menu"
+                aria-label="Collection-Aktionen"
+                (keydown)="onActionsMenuKeydown($event)"
+                class="absolute right-0 top-full z-30 mt-1 min-w-52 overflow-hidden rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  (click)="openImportFromMenu()"
+                  [disabled]="!globalSelectionStore.selectedCollection?.()"
+                  class="flex w-full items-center gap-2 rounded-b-md rounded-t-lg px-2.5 py-2 text-left text-xs text-slate-200 transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <svg class="h-4 w-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 16V4m0 0L7 9m5-5l5 5M5 14v4a2 2 0 002 2h10a2 2 0 002-2v-4" />
+                  </svg>
+                  Anfragen importieren
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  (click)="exportCollectionFromMenu()"
+                  [disabled]="!globalSelectionStore.selectedCollection?.()"
+                  class="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-slate-200 transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <svg class="h-4 w-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v12m0 0l-5-5m5 5l5-5M5 4h14a2 2 0 012 2v3M3 9V6a2 2 0 012-2" />
+                  </svg>
+                  <span class="flex flex-col">
+                    <span>Collection exportieren</span>
+                    <span class="text-[10px] text-amber-300/80">Kann Zugangsdaten enthalten</span>
+                  </span>
+                </button>
+                <div class="my-1 border-t border-slate-800" role="separator"></div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  (click)="createRequestFromMenu()"
+                  [disabled]="!globalSelectionStore.selectedCollection?.()"
+                  class="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-slate-200 transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <svg class="h-4 w-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                  </svg>
+                  Neue Anfrage
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  (click)="createFolderFromMenu()"
+                  [disabled]="!globalSelectionStore.selectedCollection?.()"
+                  class="flex w-full items-center gap-2 rounded-b-lg rounded-t-md px-2.5 py-2 text-left text-xs text-slate-200 transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <svg class="h-4 w-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 13h6m-3-3v6m-9 1V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
+                  </svg>
+                  Neuer Ordner
+                </button>
+              </div>
+            }
+          </div>
 
-          <!-- Collapse Sidebar Button -->
           <button
             type="button"
             (click)="toggleSidebar()"
@@ -56,6 +114,18 @@
         </div>
       </div>
 
+      @if (requestMoveService.errorMessage()) {
+        <div role="alert" class="mx-1 mb-2 flex items-start justify-between gap-2 rounded-lg border border-rose-800/70 bg-rose-950/50 px-2.5 py-2 text-[11px] text-rose-300">
+          <span>{{ requestMoveService.errorMessage() }}</span>
+          <button
+            type="button"
+            (click)="clearMoveError()"
+            aria-label="Fehlermeldung schließen"
+            class="shrink-0 text-rose-300 hover:text-white"
+          >×</button>
+        </div>
+      }
+
       <!-- Scrollable Tree Nodes -->
       <div class="flex-1 overflow-y-auto overflow-x-hidden pr-0.5 space-y-0.5 custom-tree-scroll min-h-0">
         @for (folder of globalSelectionStore.selectedCollection?.()?.folders; track folder.id) {
@@ -67,16 +137,6 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
             </svg>
             <span class="text-xs text-slate-400 mb-3">Keine Ordner vorhanden</span>
-            <button
-              type="button"
-              (click)="openNewFolderModal()"
-              class="px-3 py-1.5 text-xs font-medium text-sky-400 hover:text-sky-300 bg-slate-700/60 hover:bg-slate-700 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5"
-            >
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-              </svg>
-              <span>Ordner erstellen</span>
-            </button>
           </div>
         }
       </div>
@@ -129,3 +189,4 @@
 <app-request-modal (saved)="onRequestSaved($event)"></app-request-modal>
 <app-folder-modal (saved)="onFolderSaved($event)"></app-folder-modal>
 <app-confirm-modal (confirmed)="onActionConfirmed($event)"></app-confirm-modal>
+<app-collection-transfer-modal></app-collection-transfer-modal>

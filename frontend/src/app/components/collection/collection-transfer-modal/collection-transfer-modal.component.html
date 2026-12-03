@@ -1,0 +1,201 @@
+@if (isOpen()) {
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+    (click)="close()"
+  >
+    <section
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="collection-import-title"
+      class="max-h-[90vh] w-full max-w-2xl overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+        <div>
+          <h2 id="collection-import-title" class="text-sm font-semibold text-white">Anfragen importieren</h2>
+          <p class="mt-1 text-xs text-slate-400">Importiere cURL oder einen JSON-Export in diese Collection.</p>
+        </div>
+        <button
+          type="button"
+          (click)="close()"
+          [disabled]="isLoading()"
+          aria-label="Import schließen"
+          class="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed"
+        >
+          <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </header>
+
+      <div class="max-h-[calc(90vh-72px)] space-y-4 overflow-y-auto p-5">
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            (click)="setSource('curl')"
+            [attr.aria-pressed]="source() === 'curl'"
+            [class.border-sky-500]="source() === 'curl'"
+            [class.bg-sky-950/50]="source() === 'curl'"
+            class="rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800"
+          >cURL</button>
+          <button
+            type="button"
+            (click)="setSource('file')"
+            [attr.aria-pressed]="source() === 'file'"
+            [class.border-sky-500]="source() === 'file'"
+            [class.bg-sky-950/50]="source() === 'file'"
+            class="rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800"
+          >Datei</button>
+        </div>
+
+        @if (source() === 'curl') {
+          <div>
+            <label for="curl-import" class="mb-1.5 block text-xs font-medium text-slate-300">cURL-Befehl</label>
+            <textarea
+              id="curl-import"
+              [ngModel]="curlText()"
+              (ngModelChange)="curlText.set($event); parsed.set(null)"
+              name="curlImport"
+              rows="7"
+              placeholder="curl --request GET 'https://api.example.com/users'"
+              class="w-full resize-y rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder-slate-600 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+            ></textarea>
+          </div>
+        } @else {
+          <div class="space-y-2">
+            <label for="collection-import-file" class="block text-xs font-medium text-slate-300">Exportdatei (JSON)</label>
+            <input
+              id="collection-import-file"
+              type="file"
+              accept=".json,application/json"
+              (change)="onFileSelected($event)"
+              class="block w-full cursor-pointer rounded-lg border border-slate-700 bg-slate-950 text-xs text-slate-300 file:mr-3 file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:text-xs file:text-slate-200 hover:file:bg-slate-700"
+            />
+            @if (fileName()) {
+              <p class="text-xs text-slate-400">Ausgewählt: <span class="text-slate-200">{{ fileName() }}</span></p>
+            }
+            <p class="text-[11px] leading-relaxed text-slate-500">
+              YAATA-Collection v1 (native Ordnerstruktur), Postman v2.0/v2.1 (auch Bruno-Export als Postman-JSON) oder Insomnia v4.
+            </p>
+            <p class="text-[11px] leading-relaxed text-amber-300/80">Exportdateien können Zugangsdaten in Headern oder Bodies enthalten.</p>
+          </div>
+        }
+
+        @if (errorMessage()) {
+          <div role="alert" class="rounded-lg border border-rose-800/70 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">
+            {{ errorMessage() }}
+          </div>
+        }
+
+        <div class="flex justify-end">
+          <button
+            type="button"
+            (click)="parseInput()"
+            [disabled]="isLoading() || (source() === 'curl' ? !curlText().trim() : !fileText())"
+            class="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >Importdaten prüfen</button>
+        </div>
+
+        @if (parsed(); as result) {
+          <section class="space-y-3 rounded-lg border border-slate-700/80 bg-slate-950/60 p-3">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <p class="truncate text-xs font-semibold text-white">{{ result.name }}</p>
+                <p class="mt-1 text-[11px] text-slate-400">
+                  {{ requestCount() }} Anfragen · {{ folderCount() }} Ordner im Import
+                </p>
+              </div>
+              <span class="shrink-0 rounded bg-emerald-950 px-2 py-1 text-[10px] font-medium text-emerald-300">Geprüft</span>
+            </div>
+
+            @if (result.warnings.length) {
+              <div class="space-y-1 rounded border border-amber-800/60 bg-amber-950/30 p-2 text-[11px] text-amber-200">
+                @for (warning of result.warnings; track warning) {
+                  <p>{{ warning }}</p>
+                }
+              </div>
+            }
+
+            <div class="space-y-2 border-t border-slate-800 pt-3">
+              <p class="text-xs font-medium text-slate-300">Ziel in dieser Collection</p>
+              @if (result.sourceFormat === 'yaata') {
+                <label class="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                  <input
+                    type="radio"
+                    name="importDestination"
+                    [checked]="destination() === 'collection'"
+                    (change)="destination.set('collection')"
+                    class="border-slate-600 bg-slate-950 text-sky-500 focus:ring-sky-500"
+                  />
+                  Ordnerstruktur direkt in die Collection übernehmen
+                </label>
+              }
+              <label class="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="radio"
+                  name="importDestination"
+                  [checked]="destination() === 'new'"
+                  (change)="destination.set('new')"
+                  class="border-slate-600 bg-slate-950 text-sky-500 focus:ring-sky-500"
+                />
+                Neuen Importordner erstellen
+              </label>
+              @if (destination() === 'new') {
+                <input
+                  type="text"
+                  [ngModel]="newFolderName()"
+                  (ngModelChange)="newFolderName.set($event)"
+                  name="importFolderName"
+                  aria-label="Name des Importordners"
+                  class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
+                />
+              }
+
+              <label class="flex cursor-pointer items-center gap-2 text-xs text-slate-300" [class.opacity-50]="!availableFolders().length">
+                <input
+                  type="radio"
+                  name="importDestination"
+                  [checked]="destination() === 'existing'"
+                  [disabled]="!availableFolders().length"
+                  (change)="destination.set('existing')"
+                  class="border-slate-600 bg-slate-950 text-sky-500 focus:ring-sky-500"
+                />
+                In vorhandenen Ordner importieren
+              </label>
+              @if (destination() === 'existing') {
+                <select
+                  [ngModel]="targetFolderId()"
+                  (ngModelChange)="targetFolderId.set($event)"
+                  name="importTargetFolder"
+                  aria-label="Zielordner auswählen"
+                  class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
+                >
+                  @for (folder of availableFolders(); track folder.id) {
+                    <option [value]="folder.id">{{ folder.name }}</option>
+                  }
+                </select>
+              }
+            </div>
+          </section>
+        }
+
+        <footer class="flex justify-end gap-2 border-t border-slate-800 pt-3">
+          <button
+            type="button"
+            (click)="close()"
+            [disabled]="isLoading()"
+            class="rounded-lg bg-slate-800 px-3.5 py-2 text-xs text-slate-300 transition-colors hover:bg-slate-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+          >Abbrechen</button>
+          <button
+            type="button"
+            (click)="importItems()"
+            [disabled]="!parsed() || isLoading() || (destination() === 'new' && !newFolderName().trim()) || (destination() === 'existing' && !targetFolderId())"
+            class="rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-sky-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+          >
+            {{ isLoading() ? 'Import läuft…' : 'Importieren' }}
+          </button>
+        </footer>
+      </div>
+    </section>
+  </div>
+}

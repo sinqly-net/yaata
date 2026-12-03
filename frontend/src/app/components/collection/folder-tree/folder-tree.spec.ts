@@ -4,6 +4,7 @@ import { Folder } from 'types/Folder';
 import { GlobalSelectionStore } from 'stores/global-selection-store';
 import { TreeContextMenuService } from 'services/tree-context-menu.service';
 import { ComponentRef } from '@angular/core';
+import { RequestMoveService } from 'services/request-move.service';
 
 describe('FolderTree', () => {
   let component: FolderTree;
@@ -47,6 +48,10 @@ describe('FolderTree', () => {
         {
           provide: GlobalSelectionStore,
           useValue: {},
+        },
+        {
+          provide: RequestMoveService,
+          useValue: { isMoving: () => false, moveRequest: vi.fn() },
         },
       ],
     }).compileComponents();

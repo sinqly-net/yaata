@@ -1,4 +1,5 @@
 <button
+  #requestElement
   type="button"
   (click)="selectRequest()"
   (contextmenu)="onContextMenu($event)"
@@ -11,7 +12,11 @@
   [class.hover:bg-slate-700/50]="!isSelected()"
   [class.hover:text-slate-100]="!isSelected()"
   [class.border-transparent]="!isSelected()"
-  class="w-full flex items-center gap-2 py-1 px-2 my-0.5 rounded text-left transition-colors duration-100 cursor-pointer border-l-2 focus:outline-none select-none text-xs group"
+  [class.opacity-50]="isDragging()"
+  [class.cursor-grabbing]="isDragging()"
+  [class.cursor-grab]="!isDragging()"
+  [attr.aria-grabbed]="isDragging()"
+  class="w-full flex items-center gap-2 py-1 px-2 my-0.5 rounded text-left transition-colors duration-100 border-l-2 focus:outline-none select-none text-xs group"
   [title]="request().name || request().url"
 >
   <span

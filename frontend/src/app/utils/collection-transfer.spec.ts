@@ -1,0 +1,244 @@
+import {describe, expect, it} from 'vitest';
+import {Collection} from 'types/Collection';
+import {exportCollectionAsPostman, exportCollectionAsYaata, parseCollectionImportJson, parseCurlImport} from './collection-transfer';
+
+describe('collection transfer formats', () => {
+  it('parses a cURL command with quoted values, headers, body, and query parameters', () => {
+    const parsed = parseCurlImport(`curl --request POST 'https://api.example.test/users?active=true' \\
+      --header 'Content-Type: application/json' --header 'X-Test: value' \\
+      --data '{"name":"Ada Lovelace"}'`);
+
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.items[0]).toMatchObject({
+      type: 'request',
+      name: 'users',
+      request: {
+        method: 'POST',
+        url: 'https://api.example.test/users',
+        query_params: [{key: 'active', value: 'true', disabled: false}],
+        headers: [
+          {key: 'Content-Type', value: 'application/json', disabled: false},
+          {key: 'X-Test', value: 'value', disabled: false},
+        ],
+        body: '{"name":"Ada Lovelace"}',
+      },
+    });
+  });
+
+  it('moves cURL GET data into query parameters and never loads referenced local files', () => {
+    const getRequest = parseCurlImport(`curl -G --data 'search=widgets' 'https://api.example.test/find'`).items[0];
+    const fileReference = parseCurlImport(`curl -XPOST --data '@private.json' 'https://api.example.test/import'`);
+
+    expect(getRequest).toMatchObject({
+      type: 'request',
+      request: {method: 'GET', query_params: [{key: 'search', value: 'widgets', disabled: false}], body: null},
+    });
+    expect(fileReference.items[0]).toMatchObject({type: 'request', request: {method: 'POST', body: null}});
+    expect(fileReference.warnings).toContain('cURL-Dateireferenzen im Request-Body werden aus Sicherheitsgründen nicht geladen.');
+  });
+
+  it('parses nested Postman or Bruno-exported Postman collections', () => {
+    const parsed = parseCollectionImportJson(JSON.stringify({
+      info: {name: 'Imported API', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json'},
+      item: [{
+        name: 'Users',
+        item: [{
+          name: 'List users',
+          request: {
+            method: 'GET',
+            header: [{key: 'Accept', value: 'application/json'}],
+            url: {raw: 'https://api.example.test/users?page=2', query: [{key: 'page', value: '2'}]},
+          },
+        }],
+      }],
+    }));
+
+    expect(parsed.name).toBe('Imported API');
+    expect(parsed.items[0]).toMatchObject({
+      type: 'folder',
+      name: 'Users',
+      items: [{
+        type: 'request',
+        name: 'List users',
+        request: {
+          url: 'https://api.example.test/users',
+          query_params: [{key: 'page', value: '2', disabled: false}],
+          headers: [{key: 'Accept', value: 'application/json', disabled: false}],
+        },
+      }],
+    });
+  });
+
+  it('converts inherited Postman bearer authentication to an Authorization header', () => {
+    const parsed = parseCollectionImportJson(JSON.stringify({
+      info: {name: 'Authenticated API'},
+      auth: {type: 'bearer', bearer: [{key: 'token', value: 'secret-token'}]},
+      item: [{name: 'Who am I', request: {method: 'GET', url: 'https://api.example.test/me'}}],
+    }));
+
+    expect(parsed.items[0]).toMatchObject({
+      type: 'request',
+      request: {headers: [{key: 'Authorization', value: 'Bearer secret-token', disabled: false}]},
+    });
+  });
+
+  it('parses Insomnia v4 resources and reconstructs folder hierarchy', () => {
+    const parsed = parseCollectionImportJson(JSON.stringify({
+      _type: 'export',
+      __export_format: 4,
+      resources: [
+        {_id: 'wrk_1', _type: 'workspace', name: 'Insomnia API'},
+        {_id: 'fld_1', _type: 'request_group', parentId: 'wrk_1', name: 'Health'},
+        {
+          _id: 'req_1',
+          _type: 'request',
+          parentId: 'fld_1',
+          name: 'Check health',
+          method: 'GET',
+          url: 'https://api.example.test/health?verbose=true',
+          headers: [{name: 'Accept', value: 'application/json'}],
+          parameters: [{name: 'verbose', value: 'true'}],
+        },
+      ],
+    }));
+
+    expect(parsed.name).toBe('Insomnia API');
+    expect(parsed.items[0]).toMatchObject({
+      type: 'folder',
+      name: 'Health',
+      items: [{
+        type: 'request',
+        name: 'Check health',
+        request: {
+          url: 'https://api.example.test/health',
+          query_params: [{key: 'verbose', value: 'true', disabled: false}],
+        },
+      }],
+    });
+  });
+
+  it('exports nested collection data as Postman v2.1 and can import the result again', () => {
+    const collection: Collection = {
+      id: 'collection-1',
+      name: 'Exported API',
+      folders: [{
+        id: 'folder-1',
+        name: 'Users',
+        folders: [],
+        requests: [{
+          id: 'request-1',
+          name: 'List users',
+          method: 'GET',
+          url: 'https://api.example.test/users',
+          headers: [],
+          query_params: [{key: 'page', value: '3', disabled: false}],
+          body: null,
+          created_at: new Date(),
+        }],
+        created_at: new Date(),
+      }],
+      created_at: new Date(),
+    };
+
+    const exported = exportCollectionAsPostman(collection);
+    const imported = parseCollectionImportJson(JSON.stringify(exported));
+
+    expect((exported['info'] as Record<string, unknown>)['schema']).toContain('v2.1.0');
+    expect(imported.name).toBe(collection.name);
+    expect(imported.items[0]).toMatchObject({
+      type: 'folder',
+      name: 'Users',
+      items: [{
+        type: 'request',
+        name: 'List users',
+        request: {url: 'https://api.example.test/users', query_params: [{key: 'page', value: '3', disabled: false}]},
+      }],
+    });
+  });
+
+  it('exports and imports the native YAATA format without losing folder or request data', () => {
+    const collection: Collection = {
+      id: 'collection-id',
+      name: 'Native API',
+      folders: [{
+        id: 'folder-id',
+        name: 'Users',
+        created_at: new Date('2024-01-01T00:00:00Z'),
+        folders: [{
+          id: 'empty-folder-id',
+          name: 'Empty',
+          created_at: new Date('2024-01-02T00:00:00Z'),
+          folders: [],
+          requests: [],
+        }],
+        requests: [{
+          id: 'request-id',
+          name: 'List users',
+          method: 'POST',
+          url: 'https://api.example.test/users',
+          headers: [{key: 'X-Count', value: 3, disabled: true}],
+          query_params: [{key: 'enabled', value: false, disabled: false}],
+          body: {user: {name: 'Ada'}, tags: ['admin', 'api']},
+          history: [{id: 'history-id'} as never],
+          created_at: new Date('2024-01-03T00:00:00Z'),
+        }],
+      }],
+      created_at: new Date('2023-12-31T00:00:00Z'),
+    };
+
+    const exported = exportCollectionAsYaata(collection);
+    const imported = parseCollectionImportJson(JSON.stringify(exported));
+
+    expect(exported).toEqual({
+      format: 'yaata.collection',
+      version: 1,
+      collection: {
+        name: 'Native API',
+        folders: [{
+          name: 'Users',
+          folders: [{name: 'Empty', folders: [], requests: []}],
+          requests: [{
+            name: 'List users',
+            method: 'POST',
+            url: 'https://api.example.test/users',
+            headers: [{key: 'X-Count', value: 3, disabled: true}],
+            query_params: [{key: 'enabled', value: false, disabled: false}],
+            body: {user: {name: 'Ada'}, tags: ['admin', 'api']},
+          }],
+        }],
+      },
+    });
+    expect(imported.sourceFormat).toBe('yaata');
+    expect(imported.name).toBe('Native API');
+    expect(imported.items).toMatchObject([{
+      type: 'folder',
+      name: 'Users',
+      items: [
+        {type: 'folder', name: 'Empty', items: []},
+        {
+          type: 'request',
+          name: 'List users',
+          request: {
+            method: 'POST',
+            headers: [{key: 'X-Count', value: 3, disabled: true}],
+            query_params: [{key: 'enabled', value: false, disabled: false}],
+            body: {user: {name: 'Ada'}, tags: ['admin', 'api']},
+          },
+        },
+      ],
+    }]);
+  });
+
+  it('rejects invalid JSON, unsupported JSON formats, and malformed cURL commands', () => {
+    expect(() => parseCollectionImportJson('{')).toThrow('kein gültiges JSON');
+    expect(() => parseCollectionImportJson('{"unknown":true}')).toThrow('Unterstützt werden');
+    expect(() => parseCollectionImportJson(JSON.stringify({format: 'yaata.collection', version: 2}))).toThrow('Version');
+    expect(() => parseCollectionImportJson(JSON.stringify({
+      format: 'yaata.collection',
+      version: 1,
+      collection: {name: 'Bad', folders: [{name: 'Missing fields'}]},
+    }))).toThrow('Ordner ohne Name');
+    expect(() => parseCurlImport('GET https://api.example.test')).toThrow('vollständigen cURL-Befehl');
+    expect(() => parseCurlImport("curl 'https://api.example.test")).toThrow('nicht geschlossenes Anführungszeichen');
+  });
+});

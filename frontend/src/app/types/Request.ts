@@ -1,6 +1,7 @@
 import {Base} from 'types/Base';
 import {TKeyValueList} from 'types/KeyValue';
 import {HttpHeaders} from '@angular/common/http';
+import {UUID} from 'types/UUID';
 
 export const RequestMethodes = ['GET', 'PUT', 'POST', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS', 'TRACE', 'CONNECT'] as const
 export type RequestMethode = typeof RequestMethodes[number]
@@ -27,6 +28,7 @@ export interface IRequestResult extends IRequestResultBase {
 
 // the request stored in DB
 export interface Request extends Base {
+  folder_id?: UUID;
   name: string;
   url: string;
   body: any;

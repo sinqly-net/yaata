@@ -1,4 +1,4 @@
-import {Component, effect, inject, signal, viewChild} from '@angular/core';
+import {Component, ElementRef, effect, HostListener, inject, signal, viewChild} from '@angular/core';
 import {Request} from 'components/request/request';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {CurrentRequestStore} from 'stores/current-request.store';
@@ -14,6 +14,9 @@ import {ActivatedRoute, Router} from '@angular/router';
 import {Folder} from 'types/Folder';
 import {Request as RequestType} from 'types/Request';
 import {UUID} from 'types/UUID';
+import {CollectionTransferModalComponent} from 'components/collection/collection-transfer-modal/collection-transfer-modal.component';
+import {RequestMoveService} from 'services/request-move.service';
+import {exportCollectionAsYaata} from 'utils/collection-transfer';
 
 @Component({
   selector: 'app-collection',
@@ -27,7 +30,8 @@ import {UUID} from 'types/UUID';
     TreeContextMenuComponent,
     RequestModalComponent,
     FolderModalComponent,
-    ConfirmModalComponent
+    ConfirmModalComponent,
+    CollectionTransferModalComponent
   ],
   templateUrl: './collection.html',
   styleUrl: './collection.scss',
@@ -37,6 +41,7 @@ export class Collection {
   protected currentRequestStore = inject(CurrentRequestStore);
   private readonly contextMenuService = inject(TreeContextMenuService);
   private readonly requestService = inject(RequestService);
+  protected readonly requestMoveService = inject(RequestMoveService);
   private readonly router = inject(Router);
   private readonly activatedRoute = inject(ActivatedRoute);
 
@@ -44,8 +49,12 @@ export class Collection {
   requestModal = viewChild(RequestModalComponent);
   folderModal = viewChild(FolderModalComponent);
   confirmModal = viewChild(ConfirmModalComponent);
+  collectionTransferModal = viewChild(CollectionTransferModalComponent);
+  private readonly actionMenuTrigger = viewChild<ElementRef<HTMLButtonElement>>('actionMenuTrigger');
+  private readonly actionMenu = viewChild<ElementRef<HTMLDivElement>>('actionMenu');
 
   isSidebarOpen = signal<boolean>(true);
+  isActionsMenuOpen = signal<boolean>(false);
 
   constructor() {
     this.activatedRoute.params.subscribe(params => {
@@ -76,6 +85,103 @@ export class Collection {
 
   toggleSidebar() {
     this.isSidebarOpen.update(open => !open);
+  }
+
+  openImportModal(): void {
+    this.collectionTransferModal()?.open();
+  }
+
+  toggleActionsMenu(): void {
+    this.isActionsMenuOpen.update(open => !open);
+    if (this.isActionsMenuOpen()) {
+      queueMicrotask(() => this.actionMenu()?.nativeElement.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus());
+    }
+  }
+
+  closeActionsMenu(restoreFocus = false): void {
+    this.isActionsMenuOpen.set(false);
+    if (restoreFocus) this.actionMenuTrigger()?.nativeElement.focus();
+  }
+
+  openImportFromMenu(): void {
+    this.closeActionsMenu();
+    this.openImportModal();
+  }
+
+  exportCollectionFromMenu(): void {
+    this.closeActionsMenu();
+    this.exportCollection();
+  }
+
+  createRequestFromMenu(): void {
+    this.closeActionsMenu();
+    this.openNewRequestModal();
+  }
+
+  createFolderFromMenu(): void {
+    this.closeActionsMenu();
+    this.openNewFolderModal();
+  }
+
+  onActionMenuTriggerKeydown(event: KeyboardEvent): void {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (!this.isActionsMenuOpen()) this.toggleActionsMenu();
+      else this.actionMenu()?.nativeElement.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus();
+    }
+  }
+
+  onActionsMenuKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.closeActionsMenu(true);
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const buttons = Array.from(this.actionMenu()?.nativeElement.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? []);
+    if (!buttons.length) return;
+    event.preventDefault();
+    const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const nextIndex = event.key === 'Home' ? 0
+      : event.key === 'End' ? buttons.length - 1
+        : (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[nextIndex].focus();
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.isActionsMenuOpen()) return;
+    const target = event.target;
+    if (target instanceof Node
+      && !this.actionMenu()?.nativeElement.contains(target)
+      && !this.actionMenuTrigger()?.nativeElement.contains(target)) {
+      this.closeActionsMenu();
+    }
+  }
+
+  @HostListener('document:keydown', ['$event'])
+  onDocumentKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && this.isActionsMenuOpen()) this.closeActionsMenu(true);
+  }
+
+  exportCollection(): void {
+    const collection = this.globalSelectionStore.selectedCollection?.();
+    if (!collection) return;
+
+    const filename = `${collection.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') || 'collection'}.yaata-collection.json`;
+    const file = new Blob([JSON.stringify(exportCollectionAsYaata(collection), null, 2)], {type: 'application/json'});
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  clearMoveError(): void {
+    this.requestMoveService.clearError();
   }
 
 

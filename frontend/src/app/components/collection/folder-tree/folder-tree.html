@@ -1,7 +1,11 @@
 <div class="folder-tree-node select-none">
   <!-- Folder Header -->
   <div
+    #folderDropTarget
     class="flex items-center gap-1.5 py-1 px-2 my-0.5 rounded text-left transition-colors duration-100 cursor-pointer text-slate-300 hover:bg-slate-700/50 hover:text-white text-xs group"
+    [class.bg-sky-900/50]="isDragTarget()"
+    [class.ring-1]="isDragTarget()"
+    [class.ring-sky-400]="isDragTarget()"
     [style.padding-left]="(margin_index() * 12 + 6) + 'px'"
     (click)="toggle()"
     (contextmenu)="onContextMenu($event)"
@@ -58,7 +62,7 @@
         <app-folder-tree [folder]="child_folder" [margin_index]="margin_index() + 1"></app-folder-tree>
       }
       @for (request of folder().requests; track request.id) {
-        <app-request-item [request]="request" [margin_index]="margin_index() + 1"></app-request-item>
+        <app-request-item [request]="request" [folderId]="folder().id" [margin_index]="margin_index() + 1"></app-request-item>
       }
     </div>
   }

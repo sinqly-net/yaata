@@ -1,6 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import {By} from '@angular/platform-browser';
 import { WorkspaceSelection } from './workspace-selection';
 import { GlobalSelectionStore } from 'stores/global-selection-store';
+import {TooltipDirective} from 'directive/tooltip.directive';
 import { signal } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -63,20 +65,74 @@ describe('WorkspaceSelection', () => {
     expect(openCreateSpy).toHaveBeenCalled();
   });
 
-  it('should delegate openEdit to modal', () => {
-    const modal = component.modal();
-    expect(modal).toBeTruthy();
-    const openEditSpy = vi.spyOn(modal!, 'openEdit');
+  it('should only show workspace selection actions in the sidebar', () => {
+    const workspaceButtons = fixture.nativeElement.querySelectorAll('app-workspace-selection-item button');
+    expect(workspaceButtons).toHaveLength(1);
+    expect(fixture.nativeElement.textContent).not.toContain('Workspace bearbeiten');
+    expect(fixture.nativeElement.textContent).not.toContain('Workspace teilen');
+  });
 
-    const testWs = {
-      id: 'ws-1',
-      name: 'Default Workspace',
-      collections: [],
-      created_at: new Date(),
-      updated_at: new Date()
-    };
+  it('should append workspace tooltips to the body above the folder structure', () => {
+    const workspaceButton = fixture.debugElement.query(By.css('app-workspace-selection-item button'));
+    const tooltipDirective = workspaceButton.injector.get(TooltipDirective);
+    expect(tooltipDirective.tooltip()).toBe('Default Workspace');
+    expect(tooltipDirective.tooltipAppendToBody()).toBe(true);
+    const tooltip = document.getElementById(tooltipDirective.id);
+    expect(tooltip?.parentElement?.parentElement).toBe(document.body);
+    expect(tooltip?.className).toContain('!z-[100]');
+  });
 
-    component.openEdit(testWs);
-    expect(openEditSpy).toHaveBeenCalledWith(testWs);
+  it('should show workspace tooltips on hover and focus and hide them afterward', () => {
+    const workspaceButton = fixture.debugElement.query(By.css('app-workspace-selection-item button'));
+    const tooltipDirective = workspaceButton.injector.get(TooltipDirective);
+    const tooltip = document.getElementById(tooltipDirective.id)!;
+
+    workspaceButton.nativeElement.dispatchEvent(new MouseEvent('mouseenter'));
+    expect(tooltip.classList.contains('invisible')).toBe(false);
+    expect(tooltip.classList.contains('opacity-0')).toBe(false);
+
+    workspaceButton.nativeElement.dispatchEvent(new MouseEvent('mouseleave'));
+    expect(tooltip.classList.contains('invisible')).toBe(true);
+
+    workspaceButton.nativeElement.dispatchEvent(new FocusEvent('focus'));
+    expect(tooltip.classList.contains('invisible')).toBe(false);
+
+    workspaceButton.nativeElement.dispatchEvent(new FocusEvent('blur'));
+    expect(tooltip.classList.contains('invisible')).toBe(true);
+  });
+
+  it('should create, update and remove tooltips as workspaces change', () => {
+    mockGlobalStore.permittedWorkspaces.set([
+      ...mockGlobalStore.permittedWorkspaces(),
+      {
+        id: 'access-2',
+        permissions: 'write',
+        workspace: {
+          id: 'ws-2',
+          name: 'Second Workspace',
+          created_at: new Date(),
+          updated_at: new Date()
+        }
+      }
+    ]);
+    fixture.detectChanges();
+
+    const workspaceButtons = fixture.debugElement.queryAll(By.css('app-workspace-selection-item button'));
+    const secondTooltipDirective = workspaceButtons[1].injector.get(TooltipDirective);
+    const secondTooltip = document.getElementById(secondTooltipDirective.id)!;
+    expect(secondTooltip).toBeTruthy();
+
+    mockGlobalStore.permittedWorkspaces.update(workspaces =>
+      workspaces.map(workspace => workspace.id === 'access-2'
+        ? {...workspace, workspace: {...workspace.workspace, name: 'Renamed Workspace'}}
+        : workspace)
+    );
+    fixture.detectChanges();
+    workspaceButtons[1].nativeElement.dispatchEvent(new MouseEvent('mouseenter'));
+    expect(secondTooltip.textContent).toContain('Renamed Workspace');
+
+    mockGlobalStore.permittedWorkspaces.set([]);
+    fixture.detectChanges();
+    expect(document.getElementById(secondTooltipDirective.id)).toBeNull();
   });
 });

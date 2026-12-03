@@ -1,0 +1,88 @@
+<div class="relative w-full min-w-0 select-none">
+  <div class="flex w-full min-w-0">
+    <button
+      type="button"
+      (click)="toggleDropdown()"
+      (keydown)="onKeydown($event)"
+      [disabled]="collections().length === 0"
+      class="flex flex-1 min-w-0 items-center justify-between gap-2 rounded-l-lg border border-slate-600/70 bg-slate-700/70 p-2 text-left text-xs text-slate-200 transition-colors hover:border-slate-500 hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500/50 disabled:cursor-not-allowed disabled:text-slate-400 cursor-pointer"
+      [attr.aria-expanded]="isOpen()"
+      [attr.aria-controls]="isOpen() ? 'collection-options' : null"
+      [attr.aria-activedescendant]="isOpen() ? 'collection-option-' + focusedIndex() : null"
+      aria-haspopup="listbox"
+      aria-label="Collection auswählen">
+      <span class="flex min-w-0 items-center gap-2">
+        <svg class="h-3.5 w-3.5 shrink-0 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+        </svg>
+        <span class="truncate font-medium tracking-wide">{{ collections().length ? (selectedCollection()?.name || 'Collection auswählen') : 'Keine Collections' }}</span>
+        @if (selectedCollection(); as collection) {
+          <span class="shrink-0 rounded-full bg-slate-800/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-400">
+            {{ collection.folders.length }}
+          </span>
+        }
+      </span>
+      <svg class="h-3.5 w-3.5 shrink-0 opacity-80 transition-transform duration-200" [class.rotate-180]="isOpen()" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7" />
+      </svg>
+    </button>
+    <button
+      type="button"
+      (click)="openCreate()"
+      [disabled]="!globalSelectionStore.selectedWorkspace?.()"
+      [tooltip]="'Neue Collection erstellen'"
+      tooltipPlacement="right"
+      [tooltipAppendToBody]="true"
+      class="flex w-8 shrink-0 items-center justify-center rounded-r-lg border border-l-0 border-slate-600/70 bg-slate-700/70 p-2 text-xs text-slate-200 transition-colors hover:bg-slate-700 hover:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50 disabled:cursor-not-allowed disabled:text-slate-400 cursor-pointer"
+      aria-label="Neue Collection erstellen">
+      <svg class="h-3.5 w-3.5 shrink-0 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+      </svg>
+    </button>
+  </div>
+
+  @if (isOpen()) {
+      <div
+        id="collection-options"
+        class="absolute left-0 top-full z-50 mt-1.5 w-full min-w-0 overflow-hidden rounded-lg border border-slate-700/80 bg-slate-900/95 p-1 shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-100"
+        (keydown)="onKeydown($event)"
+        role="listbox"
+        aria-label="Collections">
+        <div class="max-h-60 space-y-0.5 overflow-y-auto custom-scrollbar">
+          @for (collection of collections(); track collection.id; let idx = $index) {
+            <button
+              type="button"
+              [id]="'collection-option-' + idx"
+              role="option"
+              [attr.aria-selected]="selectedCollection()?.id === collection.id"
+              (click)="selectCollection(collection)"
+              (mouseenter)="focusedIndex.set(idx)"
+              class="flex w-full items-center justify-between gap-3 rounded-md first:rounded-t-lg last:rounded-b-lg p-2 text-left text-xs text-slate-300 transition-colors cursor-pointer"
+              [class.bg-slate-800]="focusedIndex() === idx && selectedCollection()?.id !== collection.id"
+              [class.bg-sky-900]="selectedCollection()?.id === collection.id"
+              [class.ring-1]="selectedCollection()?.id === collection.id"
+              [class.ring-inset]="selectedCollection()?.id === collection.id"
+              [class.ring-sky-600]="selectedCollection()?.id === collection.id"
+              [class.text-white]="selectedCollection()?.id === collection.id">
+              <span class="flex min-w-0 items-center gap-2">
+                <svg class="h-3.5 w-3.5 shrink-0 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                </svg>
+                <span class="truncate font-medium">{{ collection.name }}</span>
+              </span>
+              <span class="flex shrink-0 items-center gap-1.5">
+                <span class="rounded-full bg-slate-800/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-400">
+                  {{ collection.folders.length }}
+                </span>
+                @if (selectedCollection()?.id === collection.id) {
+                  <svg class="h-3.5 w-3.5 text-sky-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 12l4 4L19 6" />
+                  </svg>
+                }
+              </span>
+            </button>
+          }
+        </div>
+      </div>
+  }
+</div>

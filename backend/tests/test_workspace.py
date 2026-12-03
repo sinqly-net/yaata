@@ -4,11 +4,18 @@ from uuid import uuid4
 from unittest.mock import AsyncMock, MagicMock
 
 from fastapi import HTTPException
+from models.collection import Collection
 from models.user import User
 from models.workspace import Workspace
 from models.workspace_access import WorkspaceAccess
-from schemas.workspace import WorkspaceCreateDTO, WorkspaceUpdateDTO
+from schemas.workspace import (
+    WorkspaceAccessDTO,
+    WorkspaceCreateDTO,
+    WorkspaceUpdateDTO,
+)
 from schemas.workspace_access import ShareWorkspaceRequest, WorkspaceAccessRights
+from schemas.collection import CollectionCreateDTO, CollectionDTO
+from router.collection import create_collection
 from router.workspace import (
     create_workspace,
     update_workspace,
@@ -47,7 +54,16 @@ class TestWorkspaceRouter(unittest.IsolatedAsyncioTestCase):
             name="Production APIs",
             created_by=self.user.id,
             creation_user=self.user,
-            collections=[],
+            collections=[
+                Collection(
+                    id=uuid4(),
+                    name="default",
+                    workspace_id=mock_access.workspace_id,
+                    folders=[],
+                    created_at=datetime.now(),
+                    updated_at=datetime.now()
+                )
+            ],
             created_at=datetime.now(),
             updated_at=datetime.now()
         )
@@ -58,8 +74,41 @@ class TestWorkspaceRouter(unittest.IsolatedAsyncioTestCase):
 
         result = await create_workspace(data=data, user=self.user, db=db)
         self.assertEqual(result.workspace.name, "Production APIs")
-        db.add.assert_called()
-        db.commit.assert_awaited()
+        added_entities = [call.args[0] for call in db.add.call_args_list]
+        workspaces = [
+            entity for entity in added_entities if isinstance(entity, Workspace)
+        ]
+        collections = [
+            entity for entity in added_entities if isinstance(entity, Collection)
+        ]
+        self.assertEqual(len(workspaces), 1)
+        self.assertEqual(len(collections), 1)
+        self.assertEqual(collections[0].name, "default")
+        self.assertEqual(collections[0].workspace_id, workspaces[0].id)
+        self.assertEqual(
+            [collection.name for collection in result.workspace.collections],
+            ["default"],
+        )
+
+        response = WorkspaceAccessDTO.model_validate(result, from_attributes=True)
+        self.assertEqual(response.workspace.collections[0].name, "default")
+        db.commit.assert_awaited_once()
+
+    async def test_create_workspace_commit_failure_raises(self):
+        db = AsyncMock()
+        db.add = MagicMock()
+        db.commit.side_effect = RuntimeError("database write failed")
+
+        with self.assertRaisesRegex(RuntimeError, "database write failed"):
+            await create_workspace(
+                data=WorkspaceCreateDTO(name="Production APIs"), user=self.user, db=db
+            )
+
+        added_entities = [call.args[0] for call in db.add.call_args_list]
+        self.assertEqual(
+            sum(isinstance(entity, Collection) for entity in added_entities), 1
+        )
+        db.execute.assert_not_awaited()
 
     async def test_create_workspace_empty_name(self):
         db = AsyncMock()
@@ -303,6 +352,63 @@ class TestWorkspaceRouter(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as ctx:
             await revoke_workspace_access(workspace_id=ws_id, user_id=self.user.id, user=self.user, db=db)
         self.assertEqual(ctx.exception.status_code, 400)
+
+
+class TestCollectionCreation(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.user = User(id=uuid4(), email="test@example.com", name="Test")
+        self.workspace_id = uuid4()
+        self.db = AsyncMock()
+        self.db.add = MagicMock()
+
+    async def test_create_collection_for_owner(self):
+        self.db.get.return_value = Workspace(id=self.workspace_id, created_by=self.user.id)
+        collection = await create_collection(
+            CollectionCreateDTO(name="  APIs  ", workspace_id=self.workspace_id), self.user, self.db
+        )
+        self.assertEqual(collection.name, "APIs")
+        self.assertEqual(collection.workspace_id, self.workspace_id)
+        self.assertEqual(CollectionDTO.model_validate(collection, from_attributes=True).folders, [])
+        self.db.add.assert_called_once_with(collection)
+        self.db.commit.assert_awaited_once()
+
+    async def test_rejects_empty_name(self):
+        with self.assertRaises(HTTPException) as error:
+            await create_collection(CollectionCreateDTO(name="  ", workspace_id=self.workspace_id), self.user, self.db)
+        self.assertEqual(error.exception.status_code, 400)
+        self.db.commit.assert_not_awaited()
+
+    async def test_rejects_read_only_access(self):
+        self.db.get.return_value = Workspace(id=self.workspace_id, created_by=uuid4())
+        access_result = MagicMock()
+        access_result.scalar_one_or_none.return_value = WorkspaceAccess(permissions="read")
+        self.db.execute.return_value = access_result
+        with self.assertRaises(HTTPException) as error:
+            await create_collection(CollectionCreateDTO(name="API", workspace_id=self.workspace_id), self.user, self.db)
+        self.assertEqual(error.exception.status_code, 403)
+        self.db.commit.assert_not_awaited()
+
+    async def test_allows_workspace_write_and_admin_access(self):
+        for permission in ("write", "admin"):
+            with self.subTest(permission=permission):
+                db = AsyncMock()
+                db.add = MagicMock()
+                db.get.return_value = Workspace(id=self.workspace_id, created_by=uuid4())
+                result = MagicMock()
+                result.scalar_one_or_none.return_value = WorkspaceAccess(permissions=permission)
+                db.execute.return_value = result
+                collection = await create_collection(
+                    CollectionCreateDTO(name="API", workspace_id=self.workspace_id), self.user, db
+                )
+                self.assertEqual(collection.workspace_id, self.workspace_id)
+                db.commit.assert_awaited_once()
+
+    async def test_rejects_missing_workspace(self):
+        self.db.get.return_value = None
+        with self.assertRaises(HTTPException) as error:
+            await create_collection(CollectionCreateDTO(name="API", workspace_id=self.workspace_id), self.user, self.db)
+        self.assertEqual(error.exception.status_code, 404)
+        self.db.commit.assert_not_awaited()
 
 
 if __name__ == '__main__':

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from models import User, get_db
+from models.collection import Collection
 from models.workspace import Workspace
 from models.workspace_access import WorkspaceAccess
 from schemas.user import UserDTO
@@ -49,6 +50,15 @@ async def create_workspace(
     )
     db.add(workspace)
     await db.flush()
+
+    collection = Collection(
+        id=uuid.uuid4(),
+        name="default",
+        workspace_id=workspace.id,
+        created_at=datetime.now(),
+        updated_at=datetime.now()
+    )
+    db.add(collection)
 
     access = WorkspaceAccess(
         id=uuid.uuid4(),

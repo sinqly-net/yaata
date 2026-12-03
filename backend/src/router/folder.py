@@ -7,7 +7,6 @@ from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from models.collection import Collection
 from models.db import get_db
 from models.folder import Folder
 from models.request import Request
@@ -15,6 +14,10 @@ from models.request_history import RequestHistory
 from models.user import User
 from schemas.folder import FolderDTO, FolderCreateDTO, FolderUpdateDTO
 from utils.current_user import get_current_user
+from utils.workspace_permissions import (
+    require_collection_access,
+    require_folder_access,
+)
 
 router = APIRouter(prefix="/folder", tags=["FOLDER"])
 
@@ -32,19 +35,17 @@ async def create_folder(
     if not name:
         raise HTTPException(status_code=400, detail="Folder name cannot be empty")
 
-    if not data.collection_id and not data.parent_id:
-        raise HTTPException(status_code=400, detail="Either collection_id or parent_id must be provided")
+    if bool(data.collection_id) == bool(data.parent_id):
+        raise HTTPException(status_code=400, detail="Provide either collection_id or parent_id")
 
     parent_folder = None
     if data.parent_id:
         parent_folder = await db.get(Folder, data.parent_id)
         if not parent_folder:
             raise HTTPException(status_code=404, detail="Parent folder not found")
-
-    if data.collection_id:
-        collection = await db.get(Collection, data.collection_id)
-        if not collection:
-            raise HTTPException(status_code=404, detail="Collection not found")
+        await require_folder_access(parent_folder.id, user.id, db, write=True)
+    else:
+        await require_collection_access(data.collection_id, user.id, db, write=True)
 
     folder = Folder(
         id=uuid.uuid4(),
@@ -86,6 +87,7 @@ async def update_folder(
     folder = await db.get(Folder, folder_id)
     if not folder:
         raise HTTPException(status_code=404, detail="Folder not found")
+    await require_folder_access(folder.id, user.id, db, write=True)
 
     folder.name = name
     folder.updated_at = datetime.now()
@@ -129,6 +131,7 @@ async def delete_folder(
     folder = await db.get(Folder, folder_id)
     if not folder:
         raise HTTPException(status_code=404, detail="Folder not found")
+    await require_folder_access(folder.id, user.id, db, write=True)
 
     await _delete_folder_recursive(folder, db)
     await db.commit()
@@ -148,6 +151,7 @@ async def dissolve_folder(
     folder = await db.get(Folder, folder_id)
     if not folder:
         raise HTTPException(status_code=404, detail="Folder not found")
+    await require_folder_access(folder.id, user.id, db, write=True)
 
     # Fetch child folders and requests
     child_folders_res = await db.execute(select(Folder).where(Folder.parent_id == folder.id))

@@ -6,6 +6,7 @@ import {Router} from '@angular/router';
 import {UUID} from 'types/UUID';
 import {WorkspaceAccess} from 'types/WorkspaceAccess';
 import {Workspace} from 'types/Workspace';
+import {Collection} from 'types/Collection';
 
 
 const initialState: WorkspaceState = {
@@ -46,7 +47,8 @@ export const GlobalSelectionStore = signalStore(
     selectWorkspace(id: UUID) {
       const workspace = store.permittedWorkspaces().find(wsa => wsa.workspace.id === id);
       if (!workspace) return undefined;
-      patchState(store, {selectedWorkspace: workspace});
+      const selectedCollection = workspace.workspace.collections?.find(collection => collection.id === store.selectedCollection?.()?.id);
+      patchState(store, {selectedWorkspace: workspace, selectedCollection});
       return workspace;
     },
     selectCollection(uuid: UUID) {
@@ -93,6 +95,24 @@ export const GlobalSelectionStore = signalStore(
       patchState(store, {
         permittedWorkspaces: updatedList,
         selectedWorkspace: updatedSelected
+      });
+    },
+    addCollection(workspaceId: UUID, collection: Collection) {
+      const addToWorkspace = (access: WorkspaceAccess): WorkspaceAccess => ({
+        ...access,
+        workspace: {
+          ...access.workspace,
+          collections: [...(access.workspace.collections ?? []).filter(item => item.id !== collection.id), collection]
+        }
+      });
+      const selectedWorkspace = store.selectedWorkspace?.();
+      const isSelectedWorkspace = selectedWorkspace?.workspace.id === workspaceId;
+      patchState(store, {
+        permittedWorkspaces: store.permittedWorkspaces().map(access =>
+          access.workspace.id === workspaceId ? addToWorkspace(access) : access
+        ),
+        selectedWorkspace: isSelectedWorkspace ? addToWorkspace(selectedWorkspace) : selectedWorkspace,
+        selectedCollection: isSelectedWorkspace ? collection : store.selectedCollection?.()
       });
     },
     reloadWorkspaces(targetCollectionId?: UUID) {

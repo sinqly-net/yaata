@@ -3,7 +3,6 @@ import {Request} from 'components/request/request';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {CurrentRequestStore} from 'stores/current-request.store';
 import {FolderTree} from 'components/collection/folder-tree/folder-tree';
-import {WorkspaceShareModal} from 'components/workspace-selection/workspace-share-modal/workspace-share-modal.component';
 import {CollectionSelection} from 'components/workspace/collection/collection-selection.component';
 import {TreeContextMenuComponent} from 'components/collection/tree-context-menu/tree-context-menu.component';
 import {RequestModalComponent} from 'components/collection/tree-modals/request-modal/request-modal.component';
@@ -24,7 +23,6 @@ import {UUID} from 'types/UUID';
   imports: [
     Request,
     FolderTree,
-    WorkspaceShareModal,
     CollectionSelection,
     TreeContextMenuComponent,
     RequestModalComponent,
@@ -42,7 +40,6 @@ export class Collection {
   private readonly router = inject(Router);
   private readonly activatedRoute = inject(ActivatedRoute);
 
-  shareModal = viewChild(WorkspaceShareModal);
   contextMenu = viewChild(TreeContextMenuComponent);
   requestModal = viewChild(RequestModalComponent);
   folderModal = viewChild(FolderModalComponent);
@@ -81,9 +78,6 @@ export class Collection {
     this.isSidebarOpen.update(open => !open);
   }
 
-  openShareModal() {
-    this.shareModal()?.open();
-  }
 
   openNewRequestModal(targetFolder?: Folder) {
     const folders = this.globalSelectionStore.selectedCollection?.()?.folders;

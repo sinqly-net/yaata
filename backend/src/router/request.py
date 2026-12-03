@@ -17,6 +17,7 @@ from schemas.request_execute import RequestExecuteDTO
 from schemas.request_history import RequestHistoryDTO
 from services.request_execution_service import RequestExecutionService
 from utils.current_user import get_current_user
+from utils.workspace_permissions import require_folder_access
 
 router = APIRouter(prefix="/request", tags=["REQUEST"])
 
@@ -37,6 +38,7 @@ async def create_request(
     folder = await db.get(Folder, dto.folder_id)
     if not folder:
         raise HTTPException(status_code=404, detail="Target folder not found")
+    await require_folder_access(folder.id, user.id, db, write=True)
 
     method_val = dto.method.value if hasattr(dto.method, 'value') else (dto.method or "GET")
 
@@ -79,7 +81,7 @@ async def get_request_history(
     """
     Fetches execution history for a given request.
     """
-    return await RequestExecutionService.get_history_for_request(request_id, db)
+    return await RequestExecutionService.get_history_for_request(request_id, db, user.id)
 
 
 @router.get("/history/{history_id}", response_model=RequestHistoryDTO)
@@ -91,7 +93,7 @@ async def get_history_detail(
     """
     Fetches a specific execution history record.
     """
-    item = await RequestExecutionService.get_history_by_id(history_id, db)
+    item = await RequestExecutionService.get_history_by_id(history_id, db, user.id)
     if not item:
         raise HTTPException(status_code=404, detail="History record not found")
     return item
@@ -110,6 +112,7 @@ async def update_request(
     db_req = await db.get(DBRequest, request_id)
     if not db_req:
         raise HTTPException(status_code=404, detail="Request not found")
+    await require_folder_access(db_req.folder_id, user.id, db, write=True)
 
     if dto.name is not None:
         db_req.name = dto.name.strip()
@@ -128,6 +131,7 @@ async def update_request(
         folder = await db.get(Folder, dto.folder_id)
         if not folder:
             raise HTTPException(status_code=404, detail="Target folder not found")
+        await require_folder_access(folder.id, user.id, db, write=True)
         db_req.folder_id = dto.folder_id
 
     db_req.updated_at = datetime.now()
@@ -148,6 +152,7 @@ async def duplicate_request(
     orig = await db.get(DBRequest, request_id)
     if not orig:
         raise HTTPException(status_code=404, detail="Request not found")
+    await require_folder_access(orig.folder_id, user.id, db, write=True)
 
     clone = DBRequest(
         id=uuid.uuid4(),
@@ -179,6 +184,7 @@ async def delete_request(
     db_req = await db.get(DBRequest, request_id)
     if not db_req:
         raise HTTPException(status_code=404, detail="Request not found")
+    await require_folder_access(db_req.folder_id, user.id, db, write=True)
 
     histories_res = await db.execute(select(RequestHistory).where(RequestHistory.request_id == request_id))
     for hist in histories_res.scalars().all():

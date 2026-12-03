@@ -1,6 +1,6 @@
 <!-- Top Collection Selection Bar -->
 <div class="mb-3 shrink-0">
-  <app-collection-selection (share)="openShareModal()"></app-collection-selection>
+  <app-collection-selection></app-collection-selection>
 </div>
 
 <!-- Main Workspace Body: Sidebar + Request Panels -->
@@ -129,6 +129,3 @@
 <app-request-modal (saved)="onRequestSaved($event)"></app-request-modal>
 <app-folder-modal (saved)="onFolderSaved($event)"></app-folder-modal>
 <app-confirm-modal (confirmed)="onActionConfirmed($event)"></app-confirm-modal>
-
-<!-- Share Workspace Modal -->
-<app-workspace-share-modal></app-workspace-share-modal>

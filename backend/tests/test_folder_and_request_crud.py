@@ -1,8 +1,9 @@
 import unittest
 import uuid
 from datetime import datetime
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import AsyncMock, patch, MagicMock, call
 
+from fastapi import HTTPException
 from models.folder import Folder
 from models.request import Request
 from models.user import User
@@ -15,6 +16,15 @@ from router.request import create_request, update_request, duplicate_request, de
 
 class TestFolderAndRequestCRUD(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        self.permission_patches = [
+            patch("router.folder.require_folder_access", new_callable=AsyncMock),
+            patch("router.folder.require_collection_access", new_callable=AsyncMock),
+            patch("router.request.require_folder_access", new_callable=AsyncMock),
+        ]
+        self.permissions = [
+            permission_patch.start()
+            for permission_patch in self.permission_patches
+        ]
         self.user = User(
             id=uuid.uuid4(),
             email="test@example.com",
@@ -25,6 +35,10 @@ class TestFolderAndRequestCRUD(unittest.IsolatedAsyncioTestCase):
         self.mock_db = AsyncMock()
         self.mock_db.add = MagicMock()
         self.mock_db.delete = AsyncMock()
+
+    async def asyncTearDown(self):
+        for permission_patch in self.permission_patches:
+            permission_patch.stop()
 
     async def test_create_folder(self):
         dto = FolderCreateDTO(name="New Folder", collection_id=uuid.uuid4())
@@ -51,6 +65,23 @@ class TestFolderAndRequestCRUD(unittest.IsolatedAsyncioTestCase):
         result = await update_folder(folder_id, dto, self.user, self.mock_db)
         self.assertEqual(result.name, "Renamed Folder")
         self.mock_db.commit.assert_called_once()
+
+    async def test_update_folder_denies_user_without_workspace_access(self):
+        folder_id = uuid.uuid4()
+        folder = Folder(id=folder_id, name="Old Name", created_at=datetime.now())
+        self.mock_db.get.return_value = folder
+        self.permissions[0].side_effect = HTTPException(status_code=403)
+
+        with self.assertRaises(HTTPException) as error:
+            await update_folder(
+                folder_id,
+                FolderUpdateDTO(name="Renamed Folder"),
+                self.user,
+                self.mock_db,
+            )
+
+        self.assertEqual(error.exception.status_code, 403)
+        self.mock_db.commit.assert_not_awaited()
 
     async def test_delete_folder(self):
         folder_id = uuid.uuid4()
@@ -82,6 +113,47 @@ class TestFolderAndRequestCRUD(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.method, "POST")
         self.mock_db.add.assert_called_once()
         self.mock_db.commit.assert_called_once()
+
+    async def test_move_request_requires_write_access_to_source_and_target(self):
+        request_id = uuid.uuid4()
+        source_folder_id = uuid.uuid4()
+        target_folder_id = uuid.uuid4()
+        request = Request(
+            id=request_id,
+            name="Request",
+            folder_id=source_folder_id,
+            method="GET",
+            created_at=datetime.now(),
+        )
+        target_folder = Folder(
+            id=target_folder_id,
+            name="Target",
+            created_at=datetime.now(),
+        )
+
+        async def get_entity(model, entity_id):
+            if model is Request:
+                return request
+            if model is Folder:
+                return target_folder
+            return None
+
+        self.mock_db.get.side_effect = get_entity
+
+        await update_request(
+            request_id,
+            RequestUpdateDTO(folder_id=target_folder_id),
+            self.user,
+            self.mock_db,
+        )
+
+        self.assertEqual(request.folder_id, target_folder_id)
+        self.permissions[2].assert_has_awaits(
+            [
+                call(source_folder_id, self.user.id, self.mock_db, write=True),
+                call(target_folder_id, self.user.id, self.mock_db, write=True),
+            ]
+        )
 
     async def test_duplicate_request(self):
         req_id = uuid.uuid4()

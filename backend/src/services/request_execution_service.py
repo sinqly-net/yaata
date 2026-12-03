@@ -6,6 +6,7 @@ from typing import Dict, Any, List, Optional
 from uuid import UUID
 
 import httpx
+from fastapi import HTTPException
 from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +15,7 @@ from models.request_history import RequestHistory
 from schemas.request_execute import RequestExecuteDTO
 from schemas.request_history import RequestHistoryDTO
 from services.variable_resolver import VariableResolver
+from utils.workspace_permissions import require_folder_access
 
 
 class RequestExecutionService:
@@ -71,12 +73,22 @@ class RequestExecutionService:
         db: AsyncSession,
         user_id: Optional[UUID] = None
     ) -> RequestHistoryDTO:
+        if not dto.id:
+            raise HTTPException(status_code=400, detail="A saved request ID is required")
+        if not user_id:
+            raise HTTPException(status_code=403, detail="Not authorized to execute this request")
+
+        db_req = await db.get(DBRequest, dto.id)
+        if not db_req:
+            raise HTTPException(status_code=404, detail="Request not found")
+        await require_folder_access(db_req.folder_id, user_id, db, write=True)
+
         # Dynamic variable resolution across other requests' results
         var_cache: Dict[str, Optional[RequestHistory]] = {}
-        resolved_url = await VariableResolver.resolve_text(dto.url, db, var_cache)
-        resolved_headers = await VariableResolver.resolve_structure(dto.headers, db, var_cache)
-        resolved_params = await VariableResolver.resolve_structure(dto.query_params, db, var_cache)
-        resolved_body = await VariableResolver.resolve_structure(dto.body, db, var_cache)
+        resolved_url = await VariableResolver.resolve_text(dto.url, db, var_cache, user_id)
+        resolved_headers = await VariableResolver.resolve_structure(dto.headers, db, var_cache, user_id)
+        resolved_params = await VariableResolver.resolve_structure(dto.query_params, db, var_cache, user_id)
+        resolved_body = await VariableResolver.resolve_structure(dto.body, db, var_cache, user_id)
 
         url = resolved_url.strip()
         if not url.startswith("http://") and not url.startswith("https://"):
@@ -160,29 +172,14 @@ class RequestExecutionService:
         }
 
         # Find or link DB Request
-        target_request_id = dto.id
-        if target_request_id:
-            db_req = await db.get(DBRequest, target_request_id)
-            if db_req:
-                # Update current request state with latest sent config
-                db_req.url = dto.url
-                db_req.method = method
-                db_req.headers = dto.headers
-                db_req.query_params = dto.query_params
-                db_req.body = dto.body
-                db_req.updated_at = datetime.now()
-            else:
-                target_request_id = None
-
-        if not target_request_id:
-            # Check if there is any request in DB or create a fallback request entity
-            res = await db.execute(select(DBRequest).limit(1))
-            fallback_req = res.scalar_one_or_none()
-            if fallback_req:
-                target_request_id = fallback_req.id
-            else:
-                # If no request exists at all, we don't fail, but let's check
-                target_request_id = uuid.uuid4()
+        # Update current request state with latest sent config
+        db_req.url = dto.url
+        db_req.method = method
+        db_req.headers = dto.headers
+        db_req.query_params = dto.query_params
+        db_req.body = dto.body
+        db_req.updated_at = datetime.now()
+        target_request_id = db_req.id
 
         history_entry = RequestHistory(
             id=uuid.uuid4(),
@@ -222,8 +219,16 @@ class RequestExecutionService:
     async def get_history_for_request(
         request_id: UUID,
         db: AsyncSession,
+        user_id: Optional[UUID] = None,
         limit: int = 50
     ) -> List[RequestHistoryDTO]:
+        db_req = await db.get(DBRequest, request_id)
+        if not db_req:
+            raise HTTPException(status_code=404, detail="Request not found")
+        if not user_id:
+            raise HTTPException(status_code=403, detail="Not authorized to access this request")
+        await require_folder_access(db_req.folder_id, user_id, db)
+
         stmt = (
             select(RequestHistory)
             .where(RequestHistory.request_id == request_id)
@@ -254,11 +259,18 @@ class RequestExecutionService:
     @staticmethod
     async def get_history_by_id(
         history_id: UUID,
-        db: AsyncSession
+        db: AsyncSession,
+        user_id: Optional[UUID] = None,
     ) -> Optional[RequestHistoryDTO]:
         item = await db.get(RequestHistory, history_id)
         if not item:
             return None
+        db_req = await db.get(DBRequest, item.request_id)
+        if not db_req:
+            return None
+        if not user_id:
+            raise HTTPException(status_code=403, detail="Not authorized to access this request")
+        await require_folder_access(db_req.folder_id, user_id, db)
 
         return RequestHistoryDTO(
             id=item.id,

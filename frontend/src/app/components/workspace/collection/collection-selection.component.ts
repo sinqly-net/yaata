@@ -1,20 +1,38 @@
-import {Component, inject, output} from '@angular/core';
+import {Component, inject, viewChild} from '@angular/core';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
-import {CollectionItem} from 'components/workspace/collection/collection-item/collection-item';
+import {CollectionSelectComponent} from 'components/workspace/collection/collection-select/collection-select.component';
+import {WorkspaceModal} from 'components/workspace-selection/workspace-modal/workspace-modal.component';
+import {WorkspaceShareModal} from 'components/workspace-selection/workspace-share-modal/workspace-share-modal.component';
+import {CollectionModalComponent} from 'components/workspace/collection/collection-modal/collection-modal.component';
 
 @Component({
   selector: 'app-collection-selection',
   imports: [
-    CollectionItem,
+    CollectionSelectComponent,
+    WorkspaceModal,
+    WorkspaceShareModal,
+    CollectionModalComponent,
   ],
   templateUrl: './collection-selection.component.html',
   styleUrl: './collection-selection.component.scss',
 })
 export class CollectionSelection {
-  globalSelectionStore = inject(GlobalSelectionStore);
-  share = output<void>();
+  protected readonly globalSelectionStore = inject(GlobalSelectionStore);
+  private readonly workspaceModal = viewChild(WorkspaceModal);
+  private readonly workspaceShareModal = viewChild(WorkspaceShareModal);
+  private readonly collectionModal = viewChild(CollectionModalComponent);
 
-  onShareClick() {
-    this.share.emit();
+  openCreateCollection() {
+    const workspaceId = this.globalSelectionStore.selectedWorkspace?.()?.workspace.id;
+    if (workspaceId) this.collectionModal()?.openCreate(workspaceId);
+  }
+
+  openRenameWorkspace() {
+    const workspace = this.globalSelectionStore.selectedWorkspace?.()?.workspace;
+    if (workspace) this.workspaceModal()?.openEdit(workspace);
+  }
+
+  openShareWorkspace() {
+    this.workspaceShareModal()?.open();
   }
 }

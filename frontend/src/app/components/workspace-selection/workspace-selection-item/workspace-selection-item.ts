@@ -1,4 +1,4 @@
-import {Component, inject, input, output} from '@angular/core';
+import {Component, inject, input} from '@angular/core';
 import {Workspace} from 'types/Workspace';
 import {TooltipDirective} from 'directive/tooltip.directive';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
@@ -15,8 +15,6 @@ import {Router} from '@angular/router';
 export class WorkspaceSelectionItem {
   globalSelectionStore = inject(GlobalSelectionStore);
   workspace = input.required<Workspace>();
-  edit = output<Workspace>();
-  share = output<Workspace>();
   private readonly router = inject(Router);
 
   protected selectWorkspace() {
@@ -24,13 +22,4 @@ export class WorkspaceSelectionItem {
     this.router.navigate(['workspace', this.workspace().id]);
   }
 
-  protected openEdit(event: Event) {
-    event.stopPropagation();
-    this.edit.emit(this.workspace());
-  }
-
-  protected openShare(event: Event) {
-    event.stopPropagation();
-    this.share.emit(this.workspace());
-  }
 }

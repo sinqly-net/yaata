@@ -3,11 +3,13 @@ import re
 import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
+from fastapi import HTTPException
 from sqlalchemy import select, desc, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.request import Request as DBRequest
 from models.request_history import RequestHistory
+from utils.workspace_permissions import require_folder_access
 
 
 VAR_PATTERN = re.compile(r"\$\{([^}]+)\}")
@@ -244,7 +246,8 @@ class VariableResolver:
         cls,
         text: str,
         db: AsyncSession,
-        cache: Optional[Dict[str, Optional[RequestHistory]]] = None
+        cache: Optional[Dict[str, Optional[RequestHistory]]] = None,
+        user_id: Optional[UUID] = None,
     ) -> str:
         if not text or "${" not in text:
             return text
@@ -258,7 +261,7 @@ class VariableResolver:
 
         result = text
         for full_expr, req_ref, path in var_matches:
-            history = await cls._get_latest_history_for_ref(req_ref, db, cache)
+            history = await cls._get_latest_history_for_ref(req_ref, db, cache, user_id)
             if not history:
                 continue
 
@@ -277,13 +280,33 @@ class VariableResolver:
         cls,
         req_ref: str,
         db: AsyncSession,
-        cache: Dict[str, Optional[RequestHistory]]
+        cache: Dict[str, Optional[RequestHistory]],
+        user_id: Optional[UUID] = None,
     ) -> Optional[RequestHistory]:
         cache_key = req_ref.lower().strip()
         if cache_key in cache:
             return cache[cache_key]
 
         history: Optional[RequestHistory] = None
+
+        if not user_id:
+            cache[cache_key] = None
+            return None
+
+        async def latest_history_for_request(db_req: DBRequest) -> Optional[RequestHistory]:
+            try:
+                await require_folder_access(db_req.folder_id, user_id, db)
+            except HTTPException:
+                return None
+
+            stmt_hist = (
+                select(RequestHistory)
+                .where(RequestHistory.request_id == db_req.id)
+                .order_by(desc(RequestHistory.created_at))
+                .limit(1)
+            )
+            res_hist = await db.execute(stmt_hist)
+            return res_hist.scalar_one_or_none()
 
         # Check if req_ref is a valid UUID
         target_uuid = None
@@ -293,17 +316,11 @@ class VariableResolver:
             pass
 
         if target_uuid:
-            # First check direct request_id on history
-            stmt = (
-                select(RequestHistory)
-                .where(RequestHistory.request_id == target_uuid)
-                .order_by(desc(RequestHistory.created_at))
-                .limit(1)
-            )
-            res = await db.execute(stmt)
-            history = res.scalar_one_or_none()
+            db_req = await db.get(DBRequest, target_uuid)
+            if db_req:
+                history = await latest_history_for_request(db_req)
 
-        if not history:
+        if not history and not target_uuid:
             # Search by DBRequest name (case-insensitive or exact, or replaced underscores/spaces)
             name_normalized = req_ref.replace("_", " ").strip()
             name_with_underscores = req_ref.replace(" ", "_").strip()
@@ -317,20 +334,12 @@ class VariableResolver:
                         DBRequest.name.ilike(name_with_underscores)
                     )
                 )
-                .limit(1)
             )
             res = await db.execute(stmt)
-            db_req = res.scalar_one_or_none()
-
-            if db_req:
-                stmt_hist = (
-                    select(RequestHistory)
-                    .where(RequestHistory.request_id == db_req.id)
-                    .order_by(desc(RequestHistory.created_at))
-                    .limit(1)
-                )
-                res_hist = await db.execute(stmt_hist)
-                history = res_hist.scalar_one_or_none()
+            for db_req in res.scalars().all():
+                history = await latest_history_for_request(db_req)
+                if history:
+                    break
 
         cache[cache_key] = history
         return history
@@ -340,7 +349,8 @@ class VariableResolver:
         cls,
         data: Any,
         db: AsyncSession,
-        cache: Optional[Dict[str, Optional[RequestHistory]]] = None
+        cache: Optional[Dict[str, Optional[RequestHistory]]] = None,
+        user_id: Optional[UUID] = None,
     ) -> Any:
         if cache is None:
             cache = {}
@@ -353,22 +363,22 @@ class VariableResolver:
                 if var_matches:
                     full_expr, req_ref, path = var_matches[0]
                     if full_expr == trimmed:
-                        history = await cls._get_latest_history_for_ref(req_ref, db, cache)
+                        history = await cls._get_latest_history_for_ref(req_ref, db, cache, user_id)
                         if history:
                             resolved_val = await cls.resolve_value_from_history(history, path)
                             if resolved_val is not None:
                                 return resolved_val
-            return await cls.resolve_text(data, db, cache)
+            return await cls.resolve_text(data, db, cache, user_id)
 
         elif isinstance(data, dict):
             new_dict = {}
             for k, v in data.items():
-                resolved_key = await cls.resolve_text(str(k), db, cache) if isinstance(k, str) else k
-                resolved_val = await cls.resolve_structure(v, db, cache)
+                resolved_key = await cls.resolve_text(str(k), db, cache, user_id) if isinstance(k, str) else k
+                resolved_val = await cls.resolve_structure(v, db, cache, user_id)
                 new_dict[resolved_key] = resolved_val
             return new_dict
 
         elif isinstance(data, list):
-            return [await cls.resolve_structure(item, db, cache) for item in data]
+            return [await cls.resolve_structure(item, db, cache, user_id) for item in data]
 
         return data

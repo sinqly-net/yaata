@@ -6,6 +6,19 @@
 @plugin "flowbite/plugin";
 @source "../node_modules/flowbite";
 
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+app-root {
+  display: block;
+  height: 100%;
+  overflow: hidden;
+}
+
 body {
   font-family: 'Poppins', sans-serif;
 }
@@ -14,4 +27,36 @@ body {
   mask-image: url('/bg.svg');
   mask-repeat: no-repeat;
   mask-size: cover;
+}
+
+.custom-tooltip-arrow {
+  position: absolute;
+  width: 0;
+  height: 0;
+  border: 6px solid transparent;
+  pointer-events: none;
+}
+
+.tooltip[data-popper-placement^='top'] > .custom-tooltip-arrow {
+  top: 100%;
+  transform: translateX(-50%);
+  border-top-color: var(--tooltip-arrow-color);
+}
+
+.tooltip[data-popper-placement^='bottom'] > .custom-tooltip-arrow {
+  bottom: 100%;
+  transform: translateX(-50%);
+  border-bottom-color: var(--tooltip-arrow-color);
+}
+
+.tooltip[data-popper-placement^='left'] > .custom-tooltip-arrow {
+  left: 100%;
+  transform: translateY(-50%);
+  border-left-color: var(--tooltip-arrow-color);
+}
+
+.tooltip[data-popper-placement^='right'] > .custom-tooltip-arrow {
+  right: 100%;
+  transform: translateY(-50%);
+  border-right-color: var(--tooltip-arrow-color);
 }

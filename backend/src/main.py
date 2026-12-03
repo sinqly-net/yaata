@@ -1,26 +1,24 @@
 import logging
-import os
-import signal
 from contextlib import asynccontextmanager
 from importlib import import_module
 from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
+from sqlalchemy import text
 from starlette.middleware.cors import CORSMiddleware
 from uvicorn.config import LOGGING_CONFIG
 
 from config import config
+from models.db import engine
 
 
-def check_environment():
+async def check_database_connection():
     try:
-        if config.debug.level == "DEBUG":
-            pass
-    except Exception as e:
-        logging.error(e)
-        logging.error(f"Couldn't connect to Database!")
-        os.kill(os.getpid(), signal.SIGTERM)
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+    except Exception as error:
+        raise RuntimeError("Couldn't connect to Database!") from error
 
 
 @asynccontextmanager
@@ -29,7 +27,7 @@ async def lifespan(app: FastAPI):
 
     try:
         load_router()
-        check_environment()
+        await check_database_connection()
         for formatter in LOGGING_CONFIG["formatters"]:
             LOGGING_CONFIG["formatters"][formatter]["fmt"] = config.debug.format
 

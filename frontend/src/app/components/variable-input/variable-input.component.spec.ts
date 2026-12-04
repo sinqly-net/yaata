@@ -3,6 +3,8 @@ import {VariableInputComponent} from './variable-input.component';
 import {provideHttpClient} from '@angular/common/http';
 import {provideHttpClientTesting} from '@angular/common/http/testing';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
+import {By} from '@angular/platform-browser';
+import {VariablePickerComponent} from 'components/variable-picker/variable-picker.component';
 
 describe('VariableInputComponent', () => {
   let component: VariableInputComponent;
@@ -95,5 +97,24 @@ describe('VariableInputComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).not.toContain('Collection-Environment');
+  });
+
+  it('replaces the full value when selecting an environment-only variable', () => {
+    fixture.componentRef.setInput('environmentOnly', true);
+    fixture.componentRef.setInput('value', '${env.OLD_USER}');
+
+    component.onVariableSelected({raw: '${env.MQTT_USER}', requestName: 'env', fieldPath: 'MQTT_USER'});
+
+    expect(component.value()).toBe('${env.MQTT_USER}');
+    expect(component.isPickerOpen()).toBe(false);
+  });
+
+  it('configures the picker to show only environment variables in environment-only mode', () => {
+    fixture.componentRef.setInput('environmentOnly', true);
+    fixture.detectChanges();
+
+    const picker = fixture.debugElement.query(By.directive(VariablePickerComponent)).componentInstance as VariablePickerComponent;
+
+    expect(picker.showRequestVariables()).toBe(false);
   });
 });

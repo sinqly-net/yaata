@@ -27,6 +27,7 @@ export class VariablePickerComponent {
   initialRequestName = input<string | null>(null);
   initialFieldPath = input<string | null>(null);
   showEnvironmentVariables = input<boolean>(true);
+  showRequestVariables = input<boolean>(true);
 
   selected = output<{ raw: string; requestName: string; fieldPath: string }>();
   cancelled = output<void>();

@@ -9,8 +9,8 @@
             &#36;&#123;&#125;
           </div>
           <div>
-            <h3 class="text-sm font-semibold text-white">Variable einfügen</h3>
-            <p class="text-xs text-slate-400">Werte dynamisch aus vorherigen Anfragen verketten</p>
+            <h3 class="text-sm font-semibold text-white">{{ showRequestVariables() ? 'Variable einfügen' : 'Environment-Variable auswählen' }}</h3>
+            <p class="text-xs text-slate-400">{{ showRequestVariables() ? 'Werte dynamisch aus vorherigen Anfragen verketten' : 'Wähle einen Schlüssel aus dem aktiven Collection-Environment' }}</p>
           </div>
         </div>
         <button
@@ -24,6 +24,7 @@
       </div>
 
       <!-- Navigation / Step Tabs -->
+      @if (showRequestVariables()) {
       <div class="px-5 py-2.5 bg-slate-950/50 border-b border-slate-800 flex items-center gap-2 text-xs shrink-0">
         <button
           type="button"
@@ -52,6 +53,7 @@
           <span>2. Feld aus neuester Historie</span>
         </div>
       </div>
+      }
 
       <!-- Content Area -->
       <div class="p-5 flex-1 overflow-y-auto min-h-0 space-y-4">
@@ -101,6 +103,7 @@
               </section>
             }
 
+            @if (showRequestVariables()) {
             <div class="relative">
               <input
                 type="text"
@@ -143,11 +146,12 @@
                 </div>
               }
             </div>
+            }
           </div>
         }
 
         <!-- STEP 2: Select Field from Latest History -->
-        @if (selectedRequest()) {
+        @if (showRequestVariables() && selectedRequest()) {
           <div class="space-y-4">
 
             <!-- Selected Request Card -->
@@ -312,12 +316,15 @@
             <code class="px-2.5 py-1 rounded bg-slate-950 border border-sky-500/40 text-amber-300 font-mono text-xs font-semibold truncate">
               {{ previewVariable() }}
             </code>
-          } @else {
+          } @else if (showRequestVariables()) {
             <span class="text-xs text-slate-500">Wähle zuerst eine Anfrage aus</span>
+          } @else {
+            <span class="text-xs text-slate-500">Wähle eine Environment-Variable aus</span>
           }
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
+          @if (showRequestVariables()) {
           <button
             type="button"
             (click)="close()"
@@ -331,6 +338,7 @@
             class="px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors shadow cursor-pointer">
             Variable einfügen
           </button>
+          }
         </div>
       </div>
 

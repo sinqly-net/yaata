@@ -580,13 +580,14 @@ function parseYaataRequest(value: unknown): TransferItem {
     const config = rawConfig as Record<string, unknown>;
     const username = config['username'] ?? null;
     const password = config['password'] ?? null;
+    const qos = config['qos'] === undefined ? 0 : config['qos'];
     const credentialReference = /^\$\{env\.[A-Za-z_][A-Za-z0-9_]*}$/;
     if (typeof config['host'] !== 'string'
       || typeof config['port'] !== 'number' || !Number.isInteger(config['port']) || config['port'] < 1 || config['port'] > 65535
       || typeof config['topic'] !== 'string'
       || !['publish', 'subscribe'].includes(String(config['action']))
       || typeof config['payload'] !== 'string'
-      || config['qos'] !== 0
+      || !([0, 1, 2] as unknown[]).includes(qos)
       || typeof config['tls'] !== 'boolean'
       || !(username === null || typeof username === 'string')
       || !(password === null || typeof password === 'string')) {
@@ -604,7 +605,7 @@ function parseYaataRequest(value: unknown): TransferItem {
       topic: config['topic'],
       action: config['action'] as MqttRequestConfig['action'],
       payload: config['payload'],
-      qos: 0,
+      qos: qos as MqttRequestConfig['qos'],
       tls: config['tls'],
       username: username as MqttRequestConfig['username'],
       password: password as MqttRequestConfig['password'],

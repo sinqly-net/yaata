@@ -36,6 +36,7 @@ class PreparedMqttRequest:
     username: Optional[str]
     password: Optional[str]
     display_topic: Optional[str] = None
+    qos: int = 0
 
 
 class MqttExecutionService:
@@ -144,6 +145,7 @@ class MqttExecutionService:
             username=username,
             password=password,
             display_topic=request_config.topic,
+            qos=request_config.qos,
         )
 
     @staticmethod
@@ -207,14 +209,14 @@ class MqttExecutionService:
             )
         try:
             async with cls.client_factory(**cls._client_options(request)) as client:
-                await client.publish(request.topic, payload=payload, qos=0)
+                await client.publish(request.topic, payload=payload, qos=request.qos)
         except HTTPException:
             raise
         except Exception as error:
             raise HTTPException(
                 status_code=502, detail="MQTT broker connection or publish failed"
             ) from error
-        return {"topic": request.display_topic or request.topic, "qos": 0}
+        return {"topic": request.display_topic or request.topic, "qos": request.qos}
 
     @classmethod
     async def subscribe(
@@ -226,7 +228,7 @@ class MqttExecutionService:
             )
         try:
             async with cls.client_factory(**cls._client_options(request)) as client:
-                await client.subscribe(request.topic, qos=0)
+                await client.subscribe(request.topic, qos=request.qos)
                 yield {"type": "start", "topic": request.display_topic or request.topic}
                 async for message in client.messages:
                     payload = bytes(message.payload)

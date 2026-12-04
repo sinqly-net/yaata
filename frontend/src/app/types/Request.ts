@@ -30,7 +30,7 @@ export interface MqttRequestConfig {
   topic: string;
   action: 'publish' | 'subscribe';
   payload: string;
-  qos: 0;
+  qos: 0 | 1 | 2;
   tls: boolean;
   username: string | null;
   password: string | null;

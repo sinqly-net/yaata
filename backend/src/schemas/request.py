@@ -22,7 +22,9 @@ class KafkaRequestConfig(BaseModel):
     consumer_group: str = ""
     offset: Literal["earliest", "latest"] = "latest"
     payload: Any = ""
-    security_protocol: Literal["PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL"] = "PLAINTEXT"
+    security_protocol: Literal["PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL"] = (
+        "PLAINTEXT"
+    )
     sasl_mechanism: Optional[Literal["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"]] = None
     sasl_plain_username: Optional[str] = None
     sasl_plain_password: Optional[str] = None
@@ -35,9 +37,15 @@ class KafkaRequestConfig(BaseModel):
     @model_validator(mode="after")
     def validate_sasl_settings(self):
         uses_sasl = self.security_protocol.startswith("SASL_")
-        credentials = (self.sasl_mechanism, self.sasl_plain_username, self.sasl_plain_password)
+        credentials = (
+            self.sasl_mechanism,
+            self.sasl_plain_username,
+            self.sasl_plain_password,
+        )
         if uses_sasl and not all(credentials):
-            raise ValueError("SASL protocols require a supported mechanism, username and password")
+            raise ValueError(
+                "SASL protocols require a supported mechanism, username and password"
+            )
         if not uses_sasl and any(credentials):
             raise ValueError("SASL credentials require a SASL security protocol")
         return self
@@ -49,7 +57,7 @@ class MqttRequestConfig(BaseModel):
     topic: str = ""
     action: Literal["publish", "subscribe"] = "publish"
     payload: str = ""
-    qos: Literal[0] = 0
+    qos: Literal[0, 1, 2] = 0
     tls: bool = False
     username: Optional[str] = None
     password: Optional[str] = None

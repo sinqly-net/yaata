@@ -95,4 +95,5 @@
   [initialRequestName]="editingRequestName()"
   [initialFieldPath]="editingFieldPath()"
   [showEnvironmentVariables]="showEnvironmentVariables()"
+  [showRequestVariables]="!environmentOnly()"
   (selected)="onVariableSelected($event)" />

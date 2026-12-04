@@ -273,7 +273,7 @@ describe('collection transfer formats', () => {
   it('round-trips MQTT settings and keeps credentials as personal environment references', () => {
     const mqttConfig = {
       host: 'mqtt.example.test', port: 8883, topic: 'events/created', action: 'publish' as const,
-      payload: '{"id":"${env.ID}"}', qos: 0 as const, tls: true,
+      payload: '{"id":"${env.ID}"}', qos: 2 as const, tls: true,
       username: '${env.MQTT_USER}', password: '${env.MQTT_PASSWORD}',
     };
     const collection: Collection = {
@@ -318,6 +318,31 @@ describe('collection transfer formats', () => {
     expect(() => parseCollectionImportJson(JSON.stringify(makeExport({
       ...baseConfig, port: 70000, username: null, password: null,
     })))).toThrow('ungültige Konfigurationsfelder');
+  });
+
+  it('defaults legacy MQTT exports to QoS 0 and rejects unsupported QoS values', () => {
+    const makeExport = (config: Record<string, unknown>) => ({
+      format: 'yaata.collection',
+      version: 1,
+      collection: {name: 'MQTT', folders: [{
+        name: 'Events', folders: [], requests: [{
+          name: 'Publish', method: 'GET', request_type: 'mqtt', url: '', headers: [], query_params: [], body: null,
+          mqtt_config: config,
+        }],
+      }]},
+    });
+    const legacyConfig = {
+      host: 'localhost', port: 1883, topic: 'events', action: 'publish', payload: '',
+      tls: false, username: null, password: null,
+    };
+
+    const legacy = parseCollectionImportJson(JSON.stringify(makeExport(legacyConfig)));
+    expect(legacy.items[0]).toMatchObject({
+      type: 'folder',
+      items: [{type: 'request', request: {mqtt_config: {qos: 0}}}],
+    });
+    expect(() => parseCollectionImportJson(JSON.stringify(makeExport({...legacyConfig, qos: 3}))))
+      .toThrow('ungültige Konfigurationsfelder');
   });
 
   it('imports legacy YAATA Kafka configs with plaintext defaults', () => {

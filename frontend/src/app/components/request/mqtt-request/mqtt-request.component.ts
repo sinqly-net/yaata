@@ -84,6 +84,13 @@ export class MqttRequestComponent implements OnDestroy {
     }
   }
 
+  setQos(qos: number | string) {
+    const parsedQos = Number(qos);
+    if (parsedQos === 0 || parsedQos === 1 || parsedQos === 2) {
+      this.configuration.update(config => ({...config, qos: parsedQos}));
+    }
+  }
+
   setTls(tls: boolean) {
     this.configuration.update(config => ({...config, tls}));
   }

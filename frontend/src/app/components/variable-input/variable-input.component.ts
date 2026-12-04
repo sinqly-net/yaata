@@ -33,6 +33,7 @@ export class VariableInputComponent {
   containerClass = input<string>('');
   showAddButton = input<boolean>(true);
   showEnvironmentVariables = input<boolean>(true);
+  environmentOnly = input<boolean>(false);
   id = input<string>('');
 
   keydownEnter = output<KeyboardEvent>();
@@ -133,6 +134,12 @@ export class VariableInputComponent {
   }
 
   onVariableSelected(variable: { raw: string; requestName: string; fieldPath: string }) {
+    if (this.environmentOnly()) {
+      this.value.set(variable.raw);
+      this.isPickerOpen.set(false);
+      return;
+    }
+
     const currentSegments = [...this.segments()];
     const editIdx = this.activeVariableIndex();
 

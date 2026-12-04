@@ -105,6 +105,25 @@ class TestMqttExecution(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prepared.port, 1883)
         self.assertEqual(prepared.topic, "events/test")
         self.assertEqual(prepared.payload, "hello")
+        self.assertEqual(prepared.qos, 0)
+
+    async def test_defaults_legacy_saved_request_to_qos_zero(self):
+        self.request.mqtt_config.pop("qos")
+
+        prepared = await MqttExecutionService.prepare_request(
+            MqttExecutionDTO(id=self.request_id), self.db, self.user_id
+        )
+
+        self.assertEqual(prepared.qos, 0)
+
+    async def test_prepares_configured_qos(self):
+        self.request.mqtt_config["qos"] = 2
+
+        prepared = await MqttExecutionService.prepare_request(
+            MqttExecutionDTO(id=self.request_id), self.db, self.user_id
+        )
+
+        self.assertEqual(prepared.qos, 2)
 
     async def test_resolves_topic_and_payload_and_credentials_from_personal_environment(
         self,
@@ -230,6 +249,23 @@ class TestMqttExecution(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.options["protocol"].name, "V311")
         self.assertEqual(client.options["max_queued_incoming_messages"], 100)
 
+    async def test_publish_uses_configured_qos(self):
+        for qos in (1, 2):
+            with self.subTest(qos=qos):
+                client = FakeClient()
+                MqttExecutionService.client_factory = (
+                    lambda **options: setattr(client, "options", options) or client
+                )
+                self.request.mqtt_config["qos"] = qos
+                prepared = await MqttExecutionService.prepare_request(
+                    MqttExecutionDTO(id=self.request_id), self.db, self.user_id
+                )
+
+                result = await MqttExecutionService.publish(prepared)
+
+                self.assertEqual(result, {"topic": "events/test", "qos": qos})
+                self.assertEqual(client.published, [("events/test", b"hello", qos)])
+
     async def test_publish_rejects_oversized_payload_before_connecting(self):
         client_factory = MagicMock()
         MqttExecutionService.client_factory = client_factory
@@ -275,6 +311,24 @@ class TestMqttExecution(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(client.closed)
         self.assertEqual(client.subscribed, [("events/#", 0)])
 
+    async def test_subscribe_uses_configured_qos(self):
+        for qos in (1, 2):
+            with self.subTest(qos=qos):
+                client = FakeClient()
+                MqttExecutionService.client_factory = lambda **_options: client
+                self.request.mqtt_config.update({"action": "subscribe", "qos": qos})
+                prepared = await MqttExecutionService.prepare_request(
+                    MqttExecutionDTO(id=self.request_id), self.db, self.user_id
+                )
+
+                frames = [
+                    frame async for frame in MqttExecutionService.subscribe(prepared)
+                ]
+
+                self.assertEqual(frames[0], {"type": "start", "topic": "events/test"})
+                self.assertEqual(client.subscribed, [("events/test", qos)])
+                self.assertTrue(client.closed)
+
     async def test_subscription_error_is_safe_and_ends_the_stream(self):
         class BrokenClient(FakeClient):
             async def __aenter__(self):
@@ -313,6 +367,14 @@ class TestMqttExecution(unittest.IsolatedAsyncioTestCase):
         )
         with self.assertRaises(ValueError):
             MqttRequestConfig(username="literal-user", password="literal-password")
+
+    def test_validates_supported_qos_levels_and_defaults_to_zero(self):
+        self.assertEqual(MqttRequestConfig().qos, 0)
+        for qos in (0, 1, 2):
+            self.assertEqual(MqttRequestConfig(qos=qos).qos, qos)
+        for qos in (-1, 3):
+            with self.assertRaises(ValueError):
+                MqttRequestConfig(qos=qos)
         with self.assertRaises(ValueError):
             MqttRequestConfig(username="${env.USER-NAME}", password="${env.PASSWORD}")
 

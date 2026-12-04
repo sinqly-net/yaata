@@ -151,4 +151,20 @@ describe('VariablePickerComponent', () => {
 
     expect(fixture.nativeElement.textContent).not.toContain('Collection-Environment');
   });
+
+  it('shows only the active environment when request variables are disabled', () => {
+    const environment = {id: 'env-mqtt', name: 'MQTT', variables: {MQTT_USER: 'user'}};
+    selectedCollection.set({id: 'collection-mqtt'});
+    mockCollectionService.getEnvironments.mockReturnValue(of({environments: [environment]}));
+    const environmentSelection = TestBed.inject(EnvironmentSelectionService);
+    environmentSelection.selectCollection('collection-mqtt');
+    environmentSelection.selectEnvironment(environment.id);
+    fixture.componentRef.setInput('showRequestVariables', false);
+    component.isOpen.set(true);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Environment-Variable auswählen');
+    expect(fixture.nativeElement.textContent).toContain('MQTT_USER');
+    expect(fixture.nativeElement.textContent).not.toContain('Anfrage suchen');
+  });
 });

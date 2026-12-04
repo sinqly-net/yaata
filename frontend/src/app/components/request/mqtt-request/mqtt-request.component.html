@@ -34,6 +34,14 @@
           <option value="subscribe">Live-Nachrichten lesen</option>
         </select>
       </label>
+      <label class="text-[11px] font-medium text-slate-300">
+        QoS
+        <select [ngModel]="configuration().qos" (ngModelChange)="setQos($event)" [disabled]="status() === 'saving' || status() === 'publishing' || status() === 'starting' || status() === 'running'" name="mqttQos" class="mt-1 h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white focus:border-sky-500 focus:outline-none disabled:opacity-50">
+          <option [ngValue]="0">0 · höchstens einmal</option>
+          <option [ngValue]="1">1 · mindestens einmal</option>
+          <option [ngValue]="2">2 · genau einmal</option>
+        </select>
+      </label>
       <label class="flex items-center gap-2 self-end rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-[11px] text-slate-300">
         <input type="checkbox" [checked]="configuration().tls" (change)="setTls($any($event.target).checked)" class="rounded border-slate-600 bg-slate-900 text-cyan-500 focus:ring-cyan-500" />
         TLS mit Zertifikatsprüfung
@@ -49,16 +57,16 @@
         </label>
       }
       <label class="text-[11px] font-medium text-slate-300">
-        Benutzername (Environment-Referenz)
-        <input type="text" autocomplete="off" [ngModel]="configuration().username ?? ''" (ngModelChange)="setUsername($event)" name="mqttUsername" placeholder="${env.MQTT_USER}" class="mt-1 h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs font-mono text-white focus:border-sky-500 focus:outline-none" />
+        Benutzername
+        <app-variable-input class="mt-1 block" [value]="configuration().username ?? ''" (valueChange)="setUsername($event)" placeholder="${env.MQTT_USER}" containerClass="min-h-9 rounded-lg bg-slate-950" [environmentOnly]="true" id="mqtt-username" />
       </label>
       <label class="text-[11px] font-medium text-slate-300">
-        Passwort (Environment-Referenz)
-        <input type="text" autocomplete="off" [ngModel]="configuration().password ?? ''" (ngModelChange)="setPassword($event)" name="mqttPassword" placeholder="${env.MQTT_PASSWORD}" class="mt-1 h-9 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs font-mono text-white focus:border-sky-500 focus:outline-none" />
+        Passwort
+        <app-variable-input class="mt-1 block" [value]="configuration().password ?? ''" (valueChange)="setPassword($event)" placeholder="${env.MQTT_PASSWORD}" containerClass="min-h-9 rounded-lg bg-slate-950" [environmentOnly]="true" id="mqtt-password" />
       </label>
     </div>
 
-    <p class="mt-2 text-[10px] text-amber-300">MQTT 3.1.1 mit QoS 0. Broker und Payload werden mit der Anfrage gespeichert; Credentials sind nur als persönliche Environment-Referenzen erlaubt und benötigen TLS. Der Broker muss vom Backend aus erreichbar sein.</p>
+    <p class="mt-2 text-[10px] text-amber-300">MQTT 3.1.1 mit QoS 0, 1 oder 2 für Publish und Subscribe. Die Subscription kann vom Broker auf einen niedrigeren QoS ausgehandelt werden. Funktioniert mit Mosquitto und anderen MQTT-3.1.1-kompatiblen Brokern. Benutzername und Passwort lassen sich über den &#36;&#123;&#125;-Picker aus dem persönlichen Environment auswählen; Credentials benötigen TLS. Broker und Payload werden mit der Anfrage gespeichert. Der Broker muss vom Backend aus erreichbar sein.</p>
     <div class="mt-3 flex flex-wrap justify-end gap-2">
       <button type="button" (click)="saveConfiguration()" [disabled]="isSaving() || status() === 'running'" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50">Einstellungen speichern</button>
       @if (configuration().action === 'publish') {

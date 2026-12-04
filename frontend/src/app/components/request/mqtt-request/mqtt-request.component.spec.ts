@@ -72,6 +72,29 @@ describe('MqttRequestComponent', () => {
     expect(component.publishResult()).toEqual({topic: 'events/test', qos: 0});
   });
 
+  it('saves the selected qos value with the MQTT request', async () => {
+    component.setQos(2);
+
+    await component.saveConfiguration();
+
+    expect(requestService.updateRequest).toHaveBeenCalledWith('mqtt-request', {
+      mqtt_config: {...CONFIG, qos: 2},
+    });
+    expect(component.configuration().qos).toBe(2);
+  });
+
+  it('saves username and password as environment references', async () => {
+    component.setTls(true);
+    component.setUsername('${env.MQTT_USER}');
+    component.setPassword('${env.MQTT_PASSWORD}');
+
+    await component.saveConfiguration();
+
+    expect(requestService.updateRequest).toHaveBeenCalledWith('mqtt-request', {
+      mqtt_config: {...CONFIG, tls: true, username: '${env.MQTT_USER}', password: '${env.MQTT_PASSWORD}'},
+    });
+  });
+
   it('displays live messages and unsubscribes when stopped', async () => {
     await component.startSubscription();
     expect(stream.observed).toBe(true);

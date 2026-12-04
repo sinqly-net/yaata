@@ -72,6 +72,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.session.cookie_name, "session_id")
         self.assertEqual(config.session.lifetime_seconds, 8 * 60 * 60)
         self.assertEqual(config.debug.level.value, "DEBUG")
+        self.assertFalse(hasattr(config, "kafka_brokers"))
 
     def test_yaml_values_override_schema_defaults(self):
         custom_config = VALID_CONFIG + """\

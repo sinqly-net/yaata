@@ -24,6 +24,8 @@
 >
   @if (request().request_type === 'websocket') {
     <span class="text-[9px] font-mono font-bold px-1 py-0.5 rounded uppercase shrink-0 border border-violet-500/50 bg-violet-950/60 text-violet-200" aria-label="WebSocket-Anfrage">WS</span>
+  } @else if (request().request_type === 'kafka') {
+    <span class="text-[9px] font-mono font-bold px-1 py-0.5 rounded uppercase shrink-0 border border-orange-500/50 bg-orange-950/60 text-orange-200" aria-label="Kafka-Anfrage">KAFKA</span>
   } @else {
     <span
       class="text-[9px] font-mono font-bold px-1 py-0.5 rounded uppercase shrink-0 border"

@@ -232,6 +232,82 @@ describe('collection transfer formats', () => {
     }]);
   });
 
+  it('round-trips saved Kafka request settings in the native format', () => {
+    const collection: Collection = {
+      id: 'kafka-collection',
+      name: 'Kafka',
+      created_at: new Date(),
+      folders: [{
+        id: 'kafka-folder',
+        name: 'Events',
+        created_at: new Date(),
+        folders: [],
+        requests: [{
+          id: 'kafka-request',
+          name: 'Publish event',
+          method: 'POST',
+          request_type: 'kafka',
+          url: '',
+          headers: [],
+          query_params: [],
+          body: null,
+          kafka_config: {
+            broker: 'kafka.example.test:9092', topic: 'events.created', action: 'publish', consumer_group: '', offset: 'latest', payload: '{"id":"${env.ID}"}',
+            security_protocol: 'SASL_SSL', sasl_mechanism: 'SCRAM-SHA-512', sasl_plain_username: '${env.KAFKA_USER}', sasl_plain_password: '${env.KAFKA_PASSWORD}',
+          },
+          created_at: new Date(),
+        }],
+      }],
+    };
+
+    const exported = exportCollectionAsYaata(collection);
+    const imported = parseCollectionImportJson(JSON.stringify(exported));
+
+    expect(exported).toMatchObject({collection: {folders: [{requests: [{request_type: 'kafka', kafka_config: collection.folders[0].requests[0].kafka_config}]}]}});
+    expect(imported.items[0]).toMatchObject({
+      type: 'folder',
+      items: [{type: 'request', request: {request_type: 'kafka', kafka_config: collection.folders[0].requests[0].kafka_config}}],
+    });
+  });
+
+  it('imports legacy YAATA Kafka configs with plaintext defaults', () => {
+    const parsed = parseCollectionImportJson(JSON.stringify({
+      format: 'yaata.collection',
+      version: 1,
+      collection: {name: 'Legacy', folders: [{
+        name: 'Events', folders: [], requests: [{
+          name: 'Consume', method: 'GET', request_type: 'kafka', url: '', headers: [], query_params: [], body: null,
+          kafka_config: {broker: 'local-dev', topic: 'events', action: 'consume', consumer_group: '', offset: 'latest', payload: ''},
+        }],
+      }]},
+    }));
+
+    expect(parsed.items[0]).toMatchObject({
+      type: 'folder',
+      items: [{type: 'request', request: {kafka_config: {
+        broker: 'local-dev', security_protocol: 'PLAINTEXT', sasl_mechanism: null,
+      }}}],
+    });
+  });
+
+  it('rejects YAATA Kafka configs with incomplete SASL settings', () => {
+    const invalidExport = {
+      format: 'yaata.collection',
+      version: 1,
+      collection: {name: 'Invalid', folders: [{
+        name: 'Events', folders: [], requests: [{
+          name: 'Consume', method: 'GET', request_type: 'kafka', url: '', headers: [], query_params: [], body: null,
+          kafka_config: {
+            broker: 'kafka.example.test:9092', topic: 'events', action: 'consume', consumer_group: '', offset: 'latest', payload: '',
+            security_protocol: 'SASL_SSL', sasl_mechanism: 'PLAIN', sasl_plain_username: null, sasl_plain_password: null,
+          },
+        }],
+      }]},
+    };
+
+    expect(() => parseCollectionImportJson(JSON.stringify(invalidExport))).toThrow('unvollständige');
+  });
+
   it('rejects invalid JSON, unsupported JSON formats, and malformed cURL commands', () => {
     expect(() => parseCollectionImportJson('{')).toThrow('kein gültiges JSON');
     expect(() => parseCollectionImportJson('{"unknown":true}')).toThrow('Unterstützt werden');

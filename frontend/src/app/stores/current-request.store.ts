@@ -68,7 +68,7 @@ export const CurrentRequestStore = signalStore(
         stream: null,
       });
 
-      if ((request.request_type ?? 'http') === 'websocket') {
+      if ((request.request_type ?? 'http') !== 'http') {
         patchState(store, {executionHistory: [], isHistoryLoading: false, selectedHistoryId: null});
       } else if (request.id) {
         this.loadHistory(request.id);
@@ -157,7 +157,7 @@ export const CurrentRequestStore = signalStore(
     },
 
     sendRequest() {
-      if (store.request_type() === 'websocket') return;
+      if (store.request_type() !== 'http') return;
       this.cancelExecution();
       const reqObj: Request = {
         id: store.id(),

@@ -68,6 +68,16 @@ HTTP responses with the `text/event-stream` content type (Server-Sent Events) ar
 
 The view retains at most 256 Ki UTF-16 code units of stream text and indicates when older data was discarded. Streams are not saved to history; stopping a stream, starting another request, switching requests, or leaving the view closes the browser transport and the upstream connection. A proxy in front of the backend must disable response buffering for `/request/execute/stream` to deliver events promptly.
 
+## Kafka requests
+
+Kafka connections are configured directly in each saved Kafka request; no broker profile or credential is needed in the backend `config.yaml`. Enter one or more comma-separated bootstrap addresses in `host:port` form, the security protocol, and (for SASL) a supported mechanism and credentials. The backend must be able to reach the addresses, including broker addresses advertised in Kafka metadata. For example, use `host.docker.internal:9092` when the backend runs in Docker Desktop and Kafka runs on the host.
+
+Supported security protocols are `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, and `SASL_SSL`; SASL supports `PLAIN`, `SCRAM-SHA-256`, and `SCRAM-SHA-512`. TLS uses the system trust store and verifies certificates and hostnames. SASL username/password and broker addresses support the current user's collection-environment variables (for example `${env.KAFKA_PASSWORD}`). Kafka configuration is stored with the request and included in YAATA collection exports; prefer personal environment variables for secrets, restrict collection access, and treat exported files as sensitive. The backend connects to the configured addresses, so Kafka requests can reach networks accessible to the backend; deployments should apply appropriate network egress controls.
+
+The authenticated endpoints are `POST /kafka/publish` and `POST /kafka/consume`. Publish and consume use the saved Kafka request and the current user's selected collection environment. Consume returns newline-delimited JSON frames (`start`, `message`, `error`, `end`) and closes the consumer when the browser stops reading or disconnects. At most 8 readers per backend process run concurrently; each Kafka record is limited to 1 MiB for display, and the browser retains at most 200 messages / approximately 2 MiB. Kafka requests require write access to their folder and never create HTTP history entries.
+
+For a repeatable local smoke test, run a single-node Apache Kafka broker that advertises an address reachable from the backend. Create a test topic with `kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic events`, then create a Kafka request using `localhost:9092` as the bootstrap server and `events` as the topic: publish a text/JSON message and start a consumer with offset `earliest` to see existing records. With a consumer group, Kafka's committed group position is used when available; YAATA does not commit offsets, and `earliest` / `latest` applies when the group has no committed position. Without a group, each run explicitly starts at the selected beginning or end offset.
+
 ## Additional Resources
 
 For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.

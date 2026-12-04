@@ -13,6 +13,7 @@ import {FormsModule} from '@angular/forms';
 import {RequestConfig} from 'components/request/request-config/request-config';
 import {RequestResult} from 'components/request/request-result/request-result';
 import {WebSocketRequestComponent} from 'components/request/websocket-request/websocket-request.component';
+import {KafkaRequestComponent} from 'components/request/kafka-request/kafka-request.component';
 
 const STORAGE_KEY = 'yaata_request_split_percent';
 const DEFAULT_SPLIT_PERCENT = 50;
@@ -25,7 +26,8 @@ const MAX_SPLIT_PERCENT = 85;
     FormsModule,
     RequestConfig,
     RequestResult,
-    WebSocketRequestComponent
+    WebSocketRequestComponent,
+    KafkaRequestComponent
   ],
   templateUrl: './request.html',
   styleUrl: './request.scss',
@@ -68,7 +70,7 @@ export class Request implements OnInit, OnDestroy {
   handleKeyboardEvent(event: KeyboardEvent) {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       event.preventDefault();
-      if (this.currenRequestStore.request_type() !== 'websocket' && !this.currenRequestStore.isExecuting()) {
+      if (this.currenRequestStore.request_type() === 'http' && !this.currenRequestStore.isExecuting()) {
         this.currenRequestStore.sendRequest();
       }
     }

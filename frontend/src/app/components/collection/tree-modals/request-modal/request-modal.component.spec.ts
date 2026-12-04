@@ -86,6 +86,27 @@ describe('RequestModalComponent', () => {
     });
   });
 
+  it('creates a Kafka request with an empty saved configuration', () => {
+    vi.spyOn(requestService, 'createRequest').mockReturnValue(of({} as Request));
+    component.openCreate('f-1' as UUID, [{id: 'f-1' as UUID, name: 'Folder 1'}]);
+    component.name.set('Events');
+    component.requestType.set('kafka');
+
+    component.onSubmit();
+
+    expect(requestService.createRequest).toHaveBeenCalledWith({
+      name: 'Events',
+      folder_id: 'f-1' as UUID,
+      method: 'GET',
+      request_type: 'kafka',
+      url: '',
+      kafka_config: {
+        broker: '', topic: '', action: 'publish', consumer_group: '', offset: 'latest', payload: '',
+        security_protocol: 'PLAINTEXT', sasl_mechanism: null, sasl_plain_username: null, sasl_plain_password: null,
+      },
+    });
+  });
+
   it('should open in rename mode and submit rename', () => {
     const existing: Request = {
       id: 'r-1' as UUID,

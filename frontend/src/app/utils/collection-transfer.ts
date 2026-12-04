@@ -1,7 +1,7 @@
 import {Collection} from 'types/Collection';
 import {Folder} from 'types/Folder';
 import {IKeyValue} from 'types/KeyValue';
-import {Request, RequestMethodes, RequestType, RequestTypes} from 'types/Request';
+import {KafkaRequestConfig, Request, RequestMethodes, RequestType, RequestTypes} from 'types/Request';
 
 export interface TransferRequest {
   name: string;
@@ -11,6 +11,7 @@ export interface TransferRequest {
   headers: IKeyValue[];
   query_params: IKeyValue[];
   body: unknown;
+  kafka_config?: KafkaRequestConfig;
 }
 
 export type TransferItem =
@@ -528,6 +529,47 @@ function parseYaataRequest(value: unknown): TransferItem {
     || !Array.isArray(request['query_params'])) {
     throw new Error('Die YAATA-Collection enthält eine Anfrage mit ungültigen oder fehlenden Feldern.');
   }
+  let kafkaConfig: KafkaRequestConfig | undefined;
+  if (requestType === 'kafka') {
+    const rawConfig = request['kafka_config'];
+    if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
+      throw new Error('Die YAATA-Kafka-Anfrage enthält keine gültige Kafka-Konfiguration.');
+    }
+    const config = rawConfig as Record<string, unknown>;
+    if (typeof config['broker'] !== 'string'
+      || typeof config['topic'] !== 'string'
+      || !['publish', 'consume'].includes(String(config['action']))
+      || typeof config['consumer_group'] !== 'string'
+      || !['earliest', 'latest'].includes(String(config['offset']))
+      || !(config['payload'] === null || ['string', 'number', 'boolean', 'object'].includes(typeof config['payload']))
+      || !['PLAINTEXT', 'SSL', 'SASL_PLAINTEXT', 'SASL_SSL'].includes(String(config['security_protocol'] ?? 'PLAINTEXT'))
+      || !(config['sasl_mechanism'] === undefined || config['sasl_mechanism'] === null || ['PLAIN', 'SCRAM-SHA-256', 'SCRAM-SHA-512'].includes(String(config['sasl_mechanism'])))
+      || !(config['sasl_plain_username'] === undefined || config['sasl_plain_username'] === null || typeof config['sasl_plain_username'] === 'string')
+      || !(config['sasl_plain_password'] === undefined || config['sasl_plain_password'] === null || typeof config['sasl_plain_password'] === 'string')) {
+      throw new Error('Die YAATA-Kafka-Anfrage enthält ungültige Konfigurationsfelder.');
+    }
+    const securityProtocol = String(config['security_protocol'] ?? 'PLAINTEXT');
+    const saslMechanism = config['sasl_mechanism'] ?? null;
+    const saslUsername = config['sasl_plain_username'] ?? null;
+    const saslPassword = config['sasl_plain_password'] ?? null;
+    const hasSaslSettings = !!(saslMechanism || saslUsername || saslPassword);
+    if ((securityProtocol.startsWith('SASL_') && (!saslMechanism || !saslUsername || !saslPassword))
+      || (!securityProtocol.startsWith('SASL_') && hasSaslSettings)) {
+      throw new Error('Die YAATA-Kafka-Anfrage enthält unvollständige oder unpassende SASL-Einstellungen.');
+    }
+    kafkaConfig = {
+      broker: config['broker'],
+      topic: config['topic'],
+      action: config['action'] as KafkaRequestConfig['action'],
+      consumer_group: config['consumer_group'],
+      offset: config['offset'] as KafkaRequestConfig['offset'],
+      payload: config['payload'],
+      security_protocol: securityProtocol as KafkaRequestConfig['security_protocol'],
+      sasl_mechanism: saslMechanism as KafkaRequestConfig['sasl_mechanism'],
+      sasl_plain_username: saslUsername as KafkaRequestConfig['sasl_plain_username'],
+      sasl_plain_password: saslPassword as KafkaRequestConfig['sasl_plain_password'],
+    };
+  }
   const parseKeyValues = (entries: unknown[]): IKeyValue[] => entries.map(entry => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       throw new Error('Die YAATA-Collection enthält einen ungültigen Header oder Parameter.');
@@ -552,6 +594,7 @@ function parseYaataRequest(value: unknown): TransferItem {
       headers: parseKeyValues(request['headers']),
       query_params: parseKeyValues(request['query_params']),
       body: request['body'] ?? null,
+      ...(kafkaConfig ? {kafka_config: kafkaConfig} : {}),
     },
   };
 }
@@ -614,6 +657,7 @@ export function exportCollectionAsYaata(collection: Collection): Record<string, 
       headers: (request.headers ?? []).map(header => ({...header})),
       query_params: (request.query_params ?? []).map(parameter => ({...parameter})),
       body: request.body === undefined ? null : request.body,
+      ...(request.request_type === 'kafka' && request.kafka_config ? {kafka_config: request.kafka_config} : {}),
     })),
   });
   return {

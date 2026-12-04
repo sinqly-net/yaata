@@ -78,6 +78,7 @@ export class CollectionTransferService {
         folder_id: parentFolderId,
         method: item.request.method,
         request_type: item.request.request_type ?? 'http',
+        ...(item.request.kafka_config ? {kafka_config: item.request.kafka_config} : {}),
         url: item.request.url,
         headers: item.request.headers,
         query_params: item.request.query_params,

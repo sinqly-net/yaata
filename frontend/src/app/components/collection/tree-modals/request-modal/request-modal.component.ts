@@ -2,7 +2,7 @@ import {Component, inject, output, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {RequestService} from 'services/request.service';
 import {UUID} from 'types/UUID';
-import {Request, RequestMethode, RequestType} from 'types/Request';
+import {KafkaRequestConfig, Request, RequestMethode, RequestType} from 'types/Request';
 import {MethodSelectComponent} from 'components/method-select/method-select.component';
 
 @Component({
@@ -22,6 +22,10 @@ export class RequestModalComponent {
   method = signal<RequestMethode>('GET');
   requestType = signal<RequestType>('http');
   url = signal<string>('');
+  kafkaConfig = signal<KafkaRequestConfig>({
+    broker: '', topic: '', action: 'publish', consumer_group: '', offset: 'latest', payload: '',
+    security_protocol: 'PLAINTEXT', sasl_mechanism: null, sasl_plain_username: null, sasl_plain_password: null,
+  });
   folderId = signal<UUID | null>(null);
   availableFolders = signal<Array<{ id: UUID; name: string }>>([]);
 
@@ -37,6 +41,10 @@ export class RequestModalComponent {
     this.method.set('GET');
     this.requestType.set('http');
     this.url.set('');
+    this.kafkaConfig.set({
+      broker: '', topic: '', action: 'publish', consumer_group: '', offset: 'latest', payload: '',
+      security_protocol: 'PLAINTEXT', sasl_mechanism: null, sasl_plain_username: null, sasl_plain_password: null,
+    });
     this.folderId.set(folderId);
     this.availableFolders.set(folders);
     this.errorMessage.set(null);
@@ -88,6 +96,7 @@ export class RequestModalComponent {
         method: this.method(),
         request_type: this.requestType(),
         url: this.url().trim(),
+        ...(this.requestType() === 'kafka' ? {kafka_config: this.kafkaConfig()} : {}),
       }).subscribe({
         next: (created) => {
           this.isLoading.set(false);

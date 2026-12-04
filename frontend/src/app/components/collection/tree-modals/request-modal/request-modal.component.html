@@ -69,6 +69,7 @@
                 class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors">
                 <option value="http">HTTP</option>
                 <option value="websocket">WebSocket</option>
+                <option value="kafka">Kafka</option>
               </select>
             </div>
 
@@ -103,18 +104,21 @@
             </div>
           }
 
-          <!-- URL -->
-          <div>
-            <label class="block text-xs font-medium text-slate-300 mb-1.5">URL (optional)</label>
-            <input
-              type="text"
-              [ngModel]="url()"
-              (ngModelChange)="url.set($event)"
-              name="requestUrl"
-              placeholder="https://api.example.com/v1/users"
-              class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors font-mono"
-            />
-          </div>
+          @if (requestType() === 'kafka') {
+            <p class="rounded-lg border border-orange-900/70 bg-orange-950/30 p-3 text-xs text-orange-200">Brokeradressen, Sicherheit, Topic und Nachricht konfigurierst du nach dem Erstellen in der Kafka-Anfrage.</p>
+          } @else {
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1.5">URL (optional)</label>
+              <input
+                type="text"
+                [ngModel]="url()"
+                (ngModelChange)="url.set($event)"
+                name="requestUrl"
+                placeholder="https://api.example.com/v1/users"
+                class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors font-mono"
+              />
+            </div>
+          }
         }
 
         <!-- Actions -->

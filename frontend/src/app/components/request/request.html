@@ -1,5 +1,7 @@
 @if (currenRequestStore.request_type() === 'websocket') {
   <app-websocket-request class="h-full min-h-0 w-full"></app-websocket-request>
+} @else if (currenRequestStore.request_type() === 'kafka') {
+  <app-kafka-request class="h-full min-h-0 w-full"></app-kafka-request>
 } @else {
 <div #splitContainer class="flex flex-col h-full min-h-0 w-full overflow-hidden select-none" [class.select-none]="isDragging()">
   <!-- Request Configuration Panel (Top) -->

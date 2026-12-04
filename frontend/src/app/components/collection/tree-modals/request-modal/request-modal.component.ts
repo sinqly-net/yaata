@@ -2,7 +2,7 @@ import {Component, inject, output, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {RequestService} from 'services/request.service';
 import {UUID} from 'types/UUID';
-import {Request, RequestMethode} from 'types/Request';
+import {Request, RequestMethode, RequestType} from 'types/Request';
 import {MethodSelectComponent} from 'components/method-select/method-select.component';
 
 @Component({
@@ -20,6 +20,7 @@ export class RequestModalComponent {
 
   name = signal<string>('');
   method = signal<RequestMethode>('GET');
+  requestType = signal<RequestType>('http');
   url = signal<string>('');
   folderId = signal<UUID | null>(null);
   availableFolders = signal<Array<{ id: UUID; name: string }>>([]);
@@ -34,6 +35,7 @@ export class RequestModalComponent {
     this.requestId.set(null);
     this.name.set('');
     this.method.set('GET');
+    this.requestType.set('http');
     this.url.set('');
     this.folderId.set(folderId);
     this.availableFolders.set(folders);
@@ -47,6 +49,7 @@ export class RequestModalComponent {
     this.requestId.set(request.id);
     this.name.set(request.name);
     this.method.set(request.method || 'GET');
+    this.requestType.set(request.request_type ?? 'http');
     this.url.set(request.url || '');
     this.folderId.set(null);
     this.availableFolders.set([]);
@@ -83,6 +86,7 @@ export class RequestModalComponent {
         name: trimmedName,
         folder_id: targetFolder,
         method: this.method(),
+        request_type: this.requestType(),
         url: this.url().trim(),
       }).subscribe({
         next: (created) => {

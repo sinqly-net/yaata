@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime
 from uuid import uuid4
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from models.request import Request as DBRequest
 from models.request_history import RequestHistory
@@ -91,6 +91,128 @@ class TestVariableResolver(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(await VariableResolver.resolve_value_from_history(history, "token"), "xml_secret_key")
         self.assertEqual(await VariableResolver.resolve_value_from_history(history, "auth.token"), "xml_secret_key")
+
+    async def test_resolve_environment_namespace_without_reprocessing_inserted_values(self):
+        original = "https://${env.HOST}/?token=${env.TOKEN}&unknown=${env.MISSING}"
+        resolved = await VariableResolver.resolve_text(
+            original,
+            AsyncMock(),
+            environment_variables={
+                "HOST": "api.example.test",
+                "TOKEN": "${env.SECRET}",
+                "SECRET": "should-not-be-expanded",
+            },
+        )
+
+        self.assertEqual(
+            resolved,
+            "https://api.example.test/?token=${env.SECRET}&unknown=${env.MISSING}",
+        )
+
+    async def test_resolve_request_history_and_environment_variables_together(self):
+        history = RequestHistory(
+            id=uuid4(),
+            ok=True,
+            status=200,
+            status_text="OK",
+            headers={},
+            body={"token": "response-token"},
+            request_data={},
+            duration_ms=10,
+            request_id=uuid4(),
+            created_at=datetime.now(),
+        )
+        resolver = AsyncMock(return_value=history)
+        with patch.object(VariableResolver, "_get_latest_history_for_ref", resolver):
+            resolved = await VariableResolver.resolve_text(
+                "${Get Token.token}:${env.HOST}",
+                AsyncMock(),
+                user_id=uuid4(),
+                environment_variables={"HOST": "api.example.test"},
+            )
+
+        self.assertEqual(resolved, "response-token:api.example.test")
+
+    async def test_resolve_environment_variables_in_nested_request_structure(self):
+        resolved = await VariableResolver.resolve_structure(
+            {
+                "Authorization": "Bearer ${env.TOKEN}",
+                "query": [{"key": "host", "value": "${env.HOST}"}],
+                "body": {"token": "${env.TOKEN}"},
+            },
+            AsyncMock(),
+            environment_variables={"TOKEN": "secret", "HOST": "api.example.test"},
+        )
+
+        self.assertEqual(resolved["Authorization"], "Bearer secret")
+        self.assertEqual(resolved["query"][0]["value"], "api.example.test")
+        self.assertEqual(resolved["body"]["token"], "secret")
+
+    async def test_environment_values_can_reference_request_history_in_url_headers_and_body(self):
+        token_history = RequestHistory(
+            id=uuid4(),
+            ok=True,
+            status=200,
+            status_text="OK",
+            headers={},
+            body={"token": "response-token"},
+            request_data={},
+            duration_ms=10,
+            request_id=uuid4(),
+            created_at=datetime.now(),
+        )
+        host_history = RequestHistory(
+            id=uuid4(),
+            ok=True,
+            status=200,
+            status_text="OK",
+            headers={},
+            body={"host": "api.example.test"},
+            request_data={},
+            duration_ms=10,
+            request_id=uuid4(),
+            created_at=datetime.now(),
+        )
+        cache = {}
+        with patch.object(
+            VariableResolver,
+            "_get_latest_history_for_ref",
+            new_callable=AsyncMock,
+            side_effect=[token_history, host_history],
+        ):
+            environment_variables = await VariableResolver.resolve_environment_variables(
+                {
+                    "TOKEN": "${Get Token.token}",
+                    "BASE_URL": "https://${Get Host.host}",
+                    "UNRESOLVED": "${env.TOKEN}",
+                },
+                AsyncMock(),
+                cache,
+                uuid4(),
+            )
+
+        self.assertEqual(environment_variables, {
+            "TOKEN": "response-token",
+            "BASE_URL": "https://api.example.test",
+            "UNRESOLVED": "${env.TOKEN}",
+        })
+        db = AsyncMock()
+        resolved_url = await VariableResolver.resolve_text(
+            "${env.BASE_URL}/resource", db, cache, environment_variables=environment_variables
+        )
+        resolved_values = await VariableResolver.resolve_structure(
+            {
+                "headers": {"Authorization": "Bearer ${env.TOKEN}"},
+                "body": {"token": "${env.TOKEN}"},
+            },
+            db,
+            cache,
+            environment_variables=environment_variables,
+        )
+
+        self.assertEqual(resolved_url, "https://api.example.test/resource")
+        self.assertEqual(resolved_values["headers"]["Authorization"], "Bearer response-token")
+        self.assertEqual(resolved_values["body"]["token"], "response-token")
 
 
 if __name__ == '__main__':

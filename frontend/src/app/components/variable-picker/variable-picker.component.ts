@@ -6,6 +6,7 @@ import {Request, RequestMethode} from 'types/Request';
 import {Folder} from 'types/Folder';
 import {RequestHistory} from 'types/RequestHistory';
 import {ExtractedField, extractFieldsFromHistory} from 'utils/variable-parser';
+import {EnvironmentSelectionService} from 'services/environment-selection.service';
 
 export interface RequestOption {
   request: Request;
@@ -25,19 +26,30 @@ export class VariablePickerComponent {
   isOpen = model<boolean>(false);
   initialRequestName = input<string | null>(null);
   initialFieldPath = input<string | null>(null);
+  showEnvironmentVariables = input<boolean>(true);
 
   selected = output<{ raw: string; requestName: string; fieldPath: string }>();
   cancelled = output<void>();
 
   private globalSelection = inject(GlobalSelectionStore);
   private requestingService = inject(Requesting);
+  private environmentSelection = inject(EnvironmentSelectionService);
 
   requestSearch = signal<string>('');
   fieldSearch = signal<string>('');
+  environmentSearch = signal<string>('');
   customFieldInput = signal<string>('');
 
   selectedRequest = signal<Request | null>(null);
   selectedField = signal<string>('');
+  selectedEnvironmentVariable = signal<string>('');
+
+  activeEnvironment = computed(() => this.environmentSelection.selectedEnvironment());
+  filteredEnvironmentVariables = computed(() => {
+    const query = this.environmentSearch().trim().toLowerCase();
+    const variables = Object.entries(this.activeEnvironment()?.variables ?? {}).map(([key]) => ({key}));
+    return query ? variables.filter(variable => variable.key.toLowerCase().includes(query)) : variables;
+  });
 
   isLoadingHistory = signal<boolean>(false);
   latestHistory = signal<RequestHistory | null>(null);
@@ -97,7 +109,9 @@ export class VariablePickerComponent {
     effect(() => {
       if (this.isOpen()) {
         const initReqName = this.initialRequestName();
-        if (initReqName) {
+        if (initReqName === 'env') {
+          this.selectedEnvironmentVariable.set(this.initialFieldPath() ?? '');
+        } else if (initReqName) {
           const matched = this.availableRequests().find(r => r.request.name === initReqName);
           if (matched) {
             this.chooseRequest(matched.request);
@@ -133,6 +147,7 @@ export class VariablePickerComponent {
 
   chooseRequest(request: Request) {
     this.selectedRequest.set(request);
+    this.selectedEnvironmentVariable.set('');
     this.selectedField.set('');
     this.customFieldInput.set('');
     this.fieldSearch.set('');
@@ -193,6 +208,15 @@ export class VariablePickerComponent {
     this.isOpen.set(false);
   }
 
+  chooseEnvironmentVariable(key: string) {
+    this.selected.emit({
+      raw: `\${env.${key}}`,
+      requestName: 'env',
+      fieldPath: key,
+    });
+    this.isOpen.set(false);
+  }
+
   close() {
     this.isOpen.set(false);
     this.cancelled.emit();
@@ -201,9 +225,11 @@ export class VariablePickerComponent {
   resetState() {
     this.requestSearch.set('');
     this.fieldSearch.set('');
+    this.environmentSearch.set('');
     this.customFieldInput.set('');
     this.selectedRequest.set(null);
     this.selectedField.set('');
+    this.selectedEnvironmentVariable.set('');
     this.latestHistory.set(null);
     this.hasLoadedHistory.set(false);
   }

@@ -57,18 +57,19 @@
         </div>
 
         @if (mode() === 'create') {
-          <!-- Method & Target Folder Grid -->
+          <!-- Protocol & Target Folder Grid -->
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class="block text-xs font-medium text-slate-300 mb-1.5">Methode</label>
-              <div class="h-9">
-                <app-method-select
-                  [method]="method()"
-                  (methodChange)="method.set($event)"
-                  buttonClass="rounded-lg h-9 w-full"
-                  dropdownClass="w-full"
-                />
-              </div>
+              <label for="requestType" class="block text-xs font-medium text-slate-300 mb-1.5">Protokoll</label>
+              <select
+                id="requestType"
+                [ngModel]="requestType()"
+                (ngModelChange)="requestType.set($event)"
+                name="requestType"
+                class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors">
+                <option value="http">HTTP</option>
+                <option value="websocket">WebSocket</option>
+              </select>
             </div>
 
             @if (availableFolders().length > 1) {
@@ -87,6 +88,20 @@
               </div>
             }
           </div>
+
+          @if (requestType() === 'http') {
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1.5">Methode</label>
+              <div class="h-9">
+                <app-method-select
+                  [method]="method()"
+                  (methodChange)="method.set($event)"
+                  buttonClass="rounded-lg h-9 w-full"
+                  dropdownClass="w-full"
+                />
+              </div>
+            </div>
+          }
 
           <!-- URL -->
           <div>

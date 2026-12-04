@@ -5,10 +5,12 @@ import {environment} from 'root/environments/environment';
 import {Request} from 'types/Request';
 import {RequestHistory} from 'types/RequestHistory';
 import {UUID} from 'types/UUID';
+import {EnvironmentSelectionService} from 'services/environment-selection.service';
 
 @Service()
 export class Requesting {
   private http = inject(HttpClient);
+  private environmentSelection = inject(EnvironmentSelectionService);
   private backendUrl = environment.backend_url;
 
   execute(request: Request): Observable<RequestHistory> {
@@ -16,6 +18,7 @@ export class Requesting {
       `${this.backendUrl}/request/execute`,
       {
         id: request.id,
+        environment_id: this.environmentSelection.selectedEnvironmentId(),
         name: request.name,
         url: request.url,
         method: request.method,

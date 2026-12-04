@@ -13,6 +13,7 @@ class KeyValueDTO(BaseModel):
 
 class RequestExecuteDTO(BaseModel):
     id: Optional[UUID] = None
+    environment_id: Optional[UUID] = None
     name: Optional[str] = None
     url: str
     method: str = "GET"

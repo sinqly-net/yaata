@@ -54,6 +54,14 @@ ng e2e
 
 Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
 
+## WebSocket requests
+
+WebSocket requests use a backend proxy so session cookies, request headers, and variable values aren't sent to the target by the browser. The browser connection uses the authenticated session cookie and requires an exact `Origin` match in the backend's `websocket_allowed_origins` configuration; configure the deployed frontend origin there (don't use `*`).
+
+The proxy allows publicly routable targets by default and pins the resolved IP for the connection. Private/local targets are rejected unless their exact hostname or IP is explicitly listed in `websocket_allowed_hosts`; the development `backend/config.yaml` allows loopback targets for local testing. Use `wss://` for remote services, especially when request headers contain credentials.
+
+Only text messages are supported, each message is limited to 1 MiB, the in-memory message log is capped at 200 entries / 2 MiB, and the per-process proxy limit is 32 concurrent connections. Messages are held in the view only and aren't written to HTTP request history. Environment and request-history variables in the URL, handshake headers, or sent text are resolved server-side.
+
 ## Additional Resources
 
 For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.

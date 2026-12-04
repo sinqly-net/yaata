@@ -10,12 +10,13 @@ from fastapi import HTTPException
 from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from models.collection_environment import CollectionEnvironment
 from models.request import Request as DBRequest
 from models.request_history import RequestHistory
 from schemas.request_execute import RequestExecuteDTO
 from schemas.request_history import RequestHistoryDTO
 from services.variable_resolver import VariableResolver
-from utils.workspace_permissions import require_folder_access
+from utils.workspace_permissions import get_collection_id_for_folder, require_folder_access
 
 
 class RequestExecutionService:
@@ -81,14 +82,33 @@ class RequestExecutionService:
         db_req = await db.get(DBRequest, dto.id)
         if not db_req:
             raise HTTPException(status_code=404, detail="Request not found")
+        if (db_req.request_type or "http") != "http":
+            raise HTTPException(status_code=400, detail="Only HTTP requests can use the HTTP execution endpoint")
         await require_folder_access(db_req.folder_id, user_id, db, write=True)
 
-        # Dynamic variable resolution across other requests' results
         var_cache: Dict[str, Optional[RequestHistory]] = {}
-        resolved_url = await VariableResolver.resolve_text(dto.url, db, var_cache, user_id)
-        resolved_headers = await VariableResolver.resolve_structure(dto.headers, db, var_cache, user_id)
-        resolved_params = await VariableResolver.resolve_structure(dto.query_params, db, var_cache, user_id)
-        resolved_body = await VariableResolver.resolve_structure(dto.body, db, var_cache, user_id)
+        environment_variables: Dict[str, str] = {}
+        if dto.environment_id:
+            collection_id = await get_collection_id_for_folder(db_req.folder_id, db)
+            environment_result = await db.execute(
+                select(CollectionEnvironment).where(
+                    CollectionEnvironment.id == dto.environment_id,
+                    CollectionEnvironment.collection_id == collection_id,
+                    CollectionEnvironment.user_id == user_id,
+                )
+            )
+            environment = environment_result.scalar_one_or_none()
+            if not environment:
+                raise HTTPException(status_code=400, detail="Environment not found for this collection")
+            environment_variables = await VariableResolver.resolve_environment_variables(
+                environment.variables or {}, db, var_cache, user_id
+            )
+
+        # Dynamic variable resolution across other requests' results
+        resolved_url = await VariableResolver.resolve_text(dto.url, db, var_cache, user_id, environment_variables)
+        resolved_headers = await VariableResolver.resolve_structure(dto.headers, db, var_cache, user_id, environment_variables)
+        resolved_params = await VariableResolver.resolve_structure(dto.query_params, db, var_cache, user_id, environment_variables)
+        resolved_body = await VariableResolver.resolve_structure(dto.body, db, var_cache, user_id, environment_variables)
 
         url = resolved_url.strip()
         if not url.startswith("http://") and not url.startswith("https://"):

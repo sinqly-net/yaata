@@ -1,10 +1,12 @@
-import {AfterViewInit, Component, ElementRef, inject, input, OnDestroy, signal, viewChild} from '@angular/core';
+import {AfterViewInit, Component, computed, ElementRef, inject, input, OnDestroy, signal, viewChild} from '@angular/core';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {Folder} from 'types/Folder';
 import {RequestItem} from 'components/collection/folder-tree/request-item/request-item';
 import {TreeContextMenuService} from 'services/tree-context-menu.service';
-import {dropTargetForElements} from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
+import {draggable, dropTargetForElements} from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import {RequestMoveService} from 'services/request-move.service';
+import {getTreeDropPosition, orderTreeItems} from 'utils/tree-order';
+import {UUID} from 'types/UUID';
 
 @Component({
   selector: 'app-folder-tree',
@@ -21,42 +23,85 @@ export class FolderTree implements AfterViewInit, OnDestroy {
 
   folder = input.required<Folder>();
   margin_index = input.required<number>();
+  parentFolderId = input<UUID | null>(null);
+  siblingIndex = input<number>(0);
   private readonly folderDropTarget = viewChild.required<ElementRef<HTMLElement>>('folderDropTarget');
 
   isOpen = signal<boolean>(true);
-  isDragTarget = signal<boolean>(false);
+  isDragging = signal<boolean>(false);
+  dropPosition = signal<'before' | 'after' | 'inside' | null>(null);
+  orderedChildren = computed(() => orderTreeItems(this.folder()));
+  private cleanupDraggable?: () => void;
   private cleanupDropTarget?: () => void;
 
   ngAfterViewInit(): void {
+    const element = this.folderDropTarget().nativeElement;
+    this.cleanupDraggable = draggable({
+      element,
+      getInitialData: () => ({
+        type: 'yaata/tree-item',
+        itemType: 'folder',
+        itemId: this.folder().id,
+        sourceParentId: this.parentFolderId(),
+        collectionId: this.globalSelectionStore.selectedCollection?.()?.id,
+      }),
+      onDragStart: () => this.isDragging.set(true),
+      onDrop: () => this.isDragging.set(false),
+    });
     this.cleanupDropTarget = dropTargetForElements({
-      element: this.folderDropTarget().nativeElement,
-      canDrop: ({source}) => {
-        const data = source.data;
-        const collectionId = this.globalSelectionStore.selectedCollection?.()?.id;
-        return data['type'] === 'yaata/request'
-          && typeof data['requestId'] === 'string'
-          && typeof data['sourceFolderId'] === 'string'
-          && data['sourceFolderId'] !== this.folder().id
-          && !!collectionId
-          && data['collectionId'] === collectionId
-          && !this.requestMoveService.isMoving();
-      },
-      onDragEnter: () => this.isDragTarget.set(true),
-      onDragLeave: () => this.isDragTarget.set(false),
-      onDrop: ({source}) => {
-        this.isDragTarget.set(false);
-        const data = source.data;
-        const collectionId = this.globalSelectionStore.selectedCollection?.()?.id;
-        if (typeof data['requestId'] !== 'string'
-          || typeof data['sourceFolderId'] !== 'string'
-          || !collectionId) return;
-        void this.requestMoveService.moveRequest(data['requestId'], data['sourceFolderId'], this.folder().id, collectionId);
+      element,
+      canDrop: ({source}) => this.canAcceptDrop(source.data),
+      onDragEnter: ({location}) => this.updateDropPosition(location.current.input.clientY),
+      onDrag: ({location}) => this.updateDropPosition(location.current.input.clientY),
+      onDragLeave: () => this.dropPosition.set(null),
+      onDrop: ({source, location}) => {
+        const clientY = location.current.input.clientY;
+        this.dropPosition.set(null);
+        this.handleDrop(source.data, clientY);
       },
     });
   }
 
   ngOnDestroy(): void {
+    this.cleanupDraggable?.();
     this.cleanupDropTarget?.();
+  }
+
+  private canAcceptDrop(data: Record<string, unknown>): boolean {
+    const collectionId = this.globalSelectionStore.selectedCollection?.()?.id;
+    return data['type'] === 'yaata/tree-item'
+      && (data['itemType'] === 'folder' || data['itemType'] === 'request')
+      && typeof data['itemId'] === 'string'
+      && data['itemId'] !== this.folder().id
+      && !!collectionId
+      && data['collectionId'] === collectionId
+      && !this.requestMoveService.isMoving();
+  }
+
+  private updateDropPosition(clientY: number): void {
+    const rect = this.folderDropTarget().nativeElement.getBoundingClientRect();
+    this.dropPosition.set(getTreeDropPosition(clientY, rect.top, rect.height, true));
+  }
+
+  private handleDrop(data: Record<string, unknown>, clientY: number): void {
+    if (!this.canAcceptDrop(data)) return;
+    const collectionId = this.globalSelectionStore.selectedCollection?.()?.id;
+    if (!collectionId) return;
+
+    const rect = this.folderDropTarget().nativeElement.getBoundingClientRect();
+    const position = getTreeDropPosition(clientY, rect.top, rect.height, true);
+    const targetParentId = position === 'inside' ? this.folder().id : this.parentFolderId();
+    const targetIndex = position === 'inside'
+      ? this.orderedChildren().length
+      : this.siblingIndex() + (position === 'after' ? 1 : 0);
+
+    void this.requestMoveService.moveTreeItem(
+      data['itemType'] as 'folder' | 'request',
+      data['itemId'] as UUID,
+      targetParentId,
+      targetIndex,
+      collectionId,
+    );
   }
 
   toggle() {

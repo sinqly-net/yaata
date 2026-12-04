@@ -111,6 +111,7 @@ class TestFolderAndRequestCRUD(unittest.IsolatedAsyncioTestCase):
         result = await create_request(dto, self.user, self.mock_db)
         self.assertEqual(result.name, "New Request")
         self.assertEqual(result.method, "POST")
+        self.assertEqual(result.request_type, "http")
         self.mock_db.add.assert_called_once()
         self.mock_db.commit.assert_called_once()
 
@@ -171,6 +172,7 @@ class TestFolderAndRequestCRUD(unittest.IsolatedAsyncioTestCase):
         result = await duplicate_request(req_id, self.user, self.mock_db)
         self.assertEqual(result.name, "Original Req (Kopie)")
         self.assertEqual(result.folder_id, folder_id)
+        self.assertEqual(result.request_type, "http")
         self.mock_db.add.assert_called_once()
         self.mock_db.commit.assert_called_once()
 

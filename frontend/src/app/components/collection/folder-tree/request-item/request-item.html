@@ -1,5 +1,6 @@
 <button
   #requestElement
+  data-tree-item="true"
   type="button"
   (click)="selectRequest()"
   (contextmenu)="onContextMenu($event)"
@@ -7,11 +8,13 @@
   [class.bg-slate-700]="isSelected()"
   [class.text-white]="isSelected()"
   [class.font-medium]="isSelected()"
-  [class.border-sky-400]="isSelected()"
+  [class.border-t-2]="dropPosition() === 'before'"
+  [class.border-b-2]="dropPosition() === 'after'"
+  [class.border-sky-400]="isSelected() || dropPosition() === 'before' || dropPosition() === 'after'"
   [class.text-slate-300]="!isSelected()"
   [class.hover:bg-slate-700/50]="!isSelected()"
   [class.hover:text-slate-100]="!isSelected()"
-  [class.border-transparent]="!isSelected()"
+  [class.border-transparent]="!isSelected() && dropPosition() === null"
   [class.opacity-50]="isDragging()"
   [class.cursor-grabbing]="isDragging()"
   [class.cursor-grab]="!isDragging()"
@@ -19,12 +22,17 @@
   class="w-full flex items-center gap-2 py-1 px-2 my-0.5 rounded text-left transition-colors duration-100 border-l-2 focus:outline-none select-none text-xs group"
   [title]="request().name || request().url"
 >
-  <span
-    class="text-[9px] font-mono font-bold px-1 py-0.5 rounded uppercase shrink-0 border"
-    [class]="getMethodBadgeClass(request().method)"
-  >
-    {{ getMethodShort(request().method) }}
-  </span>
+  @if (request().request_type === 'websocket') {
+    <span class="text-[9px] font-mono font-bold px-1 py-0.5 rounded uppercase shrink-0 border border-violet-500/50 bg-violet-950/60 text-violet-200" aria-label="WebSocket-Anfrage">WS</span>
+  } @else {
+    <span
+      class="text-[9px] font-mono font-bold px-1 py-0.5 rounded uppercase shrink-0 border"
+      [class]="getMethodBadgeClass(request().method)"
+      [attr.aria-label]="'HTTP ' + getMethodShort(request().method)"
+    >
+      {{ getMethodShort(request().method) }}
+    </span>
+  }
   <span class="truncate flex-1">
     {{ request().name }}
   </span>

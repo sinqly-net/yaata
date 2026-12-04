@@ -1,6 +1,6 @@
 from typing import List, Optional
 
-from sqlalchemy import Column, String, UUID, ForeignKey
+from sqlalchemy import Column, String, UUID, ForeignKey, Integer
 from sqlalchemy.orm import relationship, Mapped, mapped_column
 
 from .db import BaseTableEntity
@@ -9,6 +9,7 @@ from .db import BaseTableEntity
 class Folder(BaseTableEntity):
     __tablename__ = "folder"
     name = Column(String)
+    sort_order = Column(Integer, nullable=True)
     openapi_url = Column(String, nullable=True)
     openapi_source_url = Column(String, nullable=True)
     openapi_tag = Column(String, nullable=True)

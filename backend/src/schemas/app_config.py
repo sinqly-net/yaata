@@ -1,6 +1,6 @@
-from typing import Optional
+from typing import List, Optional
 
-from pydantic import BaseModel, HttpUrl, field_validator
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 from schemas.db import DBConfig
 from schemas.debug import DebugConfig, defaultDebugConfig
@@ -15,6 +15,8 @@ class AppConfig(BaseModel):
     session: SessionConfig = SessionConfig()
     db: DBConfig
     debug: Optional[DebugConfig] = defaultDebugConfig
+    websocket_allowed_origins: List[str] = Field(default_factory=list)
+    websocket_allowed_hosts: List[str] = Field(default_factory=list)
 
     @field_validator("host", mode="before")
     @classmethod

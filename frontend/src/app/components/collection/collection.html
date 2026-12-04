@@ -127,9 +127,9 @@
       }
 
       <!-- Scrollable Tree Nodes -->
-      <div class="flex-1 overflow-y-auto overflow-x-hidden pr-0.5 space-y-0.5 custom-tree-scroll min-h-0">
-        @for (folder of globalSelectionStore.selectedCollection?.()?.folders; track folder.id) {
-          <app-folder-tree [folder]="folder" [margin_index]="0"></app-folder-tree>
+      <div #collectionRootDropTarget class="flex-1 overflow-y-auto overflow-x-hidden pr-0.5 space-y-0.5 custom-tree-scroll min-h-0">
+        @for (folder of getOrderedRootFolders(globalSelectionStore.selectedCollection?.()?.folders ?? []); track folder.id; let siblingIndex = $index) {
+          <app-folder-tree [folder]="folder" [parentFolderId]="null" [siblingIndex]="siblingIndex" [margin_index]="0"></app-folder-tree>
         }
         @if (!globalSelectionStore.selectedCollection?.()?.folders?.length) {
           <div class="flex flex-col items-center justify-center py-8 px-3 text-center">

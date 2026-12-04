@@ -50,6 +50,7 @@ async def create_request(
         headers=dto.headers,
         query_params=dto.query_params,
         body=dto.body,
+        request_type=dto.request_type.value,
         folder_id=dto.folder_id,
         created_at=datetime.now(),
         updated_at=datetime.now()
@@ -121,6 +122,8 @@ async def update_request(
     if dto.method is not None:
         method_str = dto.method.value if hasattr(dto.method, 'value') else str(dto.method)
         db_req.method = method_str.upper()
+    if dto.request_type is not None:
+        db_req.request_type = dto.request_type.value
     if dto.headers is not None:
         db_req.headers = dto.headers
     if dto.query_params is not None:
@@ -162,6 +165,7 @@ async def duplicate_request(
         headers=orig.headers,
         query_params=orig.query_params,
         body=orig.body,
+        request_type=orig.request_type or "http",
         folder_id=orig.folder_id,
         created_at=datetime.now(),
         updated_at=datetime.now()

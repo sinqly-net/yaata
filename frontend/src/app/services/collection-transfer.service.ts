@@ -77,6 +77,7 @@ export class CollectionTransferService {
         name: item.request.name,
         folder_id: parentFolderId,
         method: item.request.method,
+        request_type: item.request.request_type ?? 'http',
         url: item.request.url,
         headers: item.request.headers,
         query_params: item.request.query_params,

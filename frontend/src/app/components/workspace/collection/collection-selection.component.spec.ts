@@ -10,6 +10,10 @@ import {WorkspaceModal} from 'components/workspace-selection/workspace-modal/wor
 import {WorkspaceShareModal} from 'components/workspace-selection/workspace-share-modal/workspace-share-modal.component';
 import {CollectionService} from 'services/collection.service';
 import {CollectionModalComponent} from './collection-modal/collection-modal.component';
+import {CollectionEnvironmentModalComponent} from './collection-environment-modal/collection-environment-modal.component';
+import {EnvironmentSelectionService} from 'services/environment-selection.service';
+import {Observable} from 'rxjs';
+import {CollectionEnvironment} from 'types/CollectionEnvironment';
 
 describe('CollectionSelection', () => {
   let component: CollectionSelection;
@@ -31,14 +35,22 @@ describe('CollectionSelection', () => {
     shareWorkspace: vi.fn(() => of({})),
     revokeWorkspaceAccess: vi.fn(() => of({})),
   };
+  const mockCollectionService = {
+    createCollection: vi.fn(),
+    getEnvironments: vi.fn((_id: string): Observable<{environments: CollectionEnvironment[]}> => of({environments: []})),
+    updateEnvironments: vi.fn(() => of({environments: []})),
+  };
 
   beforeEach(async () => {
+    mockGlobalStore.selectedWorkspace.set({id: 'access-1', workspace});
+    mockGlobalStore.selectedCollection.set(workspace.collections[0]);
+    mockCollectionService.getEnvironments.mockReset().mockReturnValue(of({environments: []}));
     await TestBed.configureTestingModule({
       imports: [CollectionSelection],
       providers: [
         {provide: GlobalSelectionStore, useValue: mockGlobalStore},
         {provide: WorkspaceService, useValue: mockWorkspaceService},
-        {provide: CollectionService, useValue: {createCollection: vi.fn()}},
+        {provide: CollectionService, useValue: mockCollectionService},
         {provide: Router, useValue: {navigate: vi.fn()}},
       ],
     }).compileComponents();
@@ -85,5 +97,24 @@ describe('CollectionSelection', () => {
     const modal = fixture.debugElement.query(By.directive(CollectionModalComponent)).componentInstance as CollectionModalComponent;
     expect(modal.isOpen()).toBe(true);
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeTruthy();
+  });
+
+  it('should select a collection environment and open its manager', () => {
+    const environment = {id: 'env-1', name: 'Development', variables: {HOST: 'dev.example.test'}};
+    mockCollectionService.getEnvironments.mockReturnValue(of({environments: [environment]}));
+    mockGlobalStore.selectedCollection.set({...workspace.collections[0]} as any);
+    fixture.detectChanges();
+
+    const select = fixture.nativeElement.querySelector('[aria-label="Environment auswählen"]') as HTMLSelectElement;
+    select.value = environment.id;
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(TestBed.inject(EnvironmentSelectionService).selectedEnvironmentId()).toBe(environment.id);
+
+    (fixture.nativeElement.querySelector('[aria-label="Environments verwalten"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const modal = fixture.debugElement.query(By.directive(CollectionEnvironmentModalComponent)).componentInstance as CollectionEnvironmentModalComponent;
+    expect(modal.isOpen()).toBe(true);
+    expect(modal.environments()[0].variables[0]).toEqual({key: 'HOST', value: 'dev.example.test'});
   });
 });

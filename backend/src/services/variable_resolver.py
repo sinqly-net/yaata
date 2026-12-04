@@ -248,6 +248,7 @@ class VariableResolver:
         db: AsyncSession,
         cache: Optional[Dict[str, Optional[RequestHistory]]] = None,
         user_id: Optional[UUID] = None,
+        environment_variables: Optional[Dict[str, str]] = None,
     ) -> str:
         if not text or "${" not in text:
             return text
@@ -261,6 +262,11 @@ class VariableResolver:
 
         result = text
         for full_expr, req_ref, path in var_matches:
+            if req_ref.lower() == "env":
+                if environment_variables and path in environment_variables:
+                    result = result.replace(full_expr, environment_variables[path])
+                continue
+
             history = await cls._get_latest_history_for_ref(req_ref, db, cache, user_id)
             if not history:
                 continue
@@ -274,6 +280,21 @@ class VariableResolver:
                 result = result.replace(full_expr, replacement)
 
         return result
+
+    @classmethod
+    async def resolve_environment_variables(
+        cls,
+        variables: Dict[str, str],
+        db: AsyncSession,
+        cache: Optional[Dict[str, Optional[RequestHistory]]] = None,
+        user_id: Optional[UUID] = None,
+    ) -> Dict[str, str]:
+        if cache is None:
+            cache = {}
+        return {
+            key: await cls.resolve_text(value, db, cache, user_id)
+            for key, value in variables.items()
+        }
 
     @classmethod
     async def _get_latest_history_for_ref(
@@ -351,6 +372,7 @@ class VariableResolver:
         db: AsyncSession,
         cache: Optional[Dict[str, Optional[RequestHistory]]] = None,
         user_id: Optional[UUID] = None,
+        environment_variables: Optional[Dict[str, str]] = None,
     ) -> Any:
         if cache is None:
             cache = {}
@@ -363,22 +385,26 @@ class VariableResolver:
                 if var_matches:
                     full_expr, req_ref, path = var_matches[0]
                     if full_expr == trimmed:
+                        if req_ref.lower() == "env":
+                            if environment_variables and path in environment_variables:
+                                return environment_variables[path]
+                            return data
                         history = await cls._get_latest_history_for_ref(req_ref, db, cache, user_id)
                         if history:
                             resolved_val = await cls.resolve_value_from_history(history, path)
                             if resolved_val is not None:
                                 return resolved_val
-            return await cls.resolve_text(data, db, cache, user_id)
+            return await cls.resolve_text(data, db, cache, user_id, environment_variables)
 
         elif isinstance(data, dict):
             new_dict = {}
             for k, v in data.items():
-                resolved_key = await cls.resolve_text(str(k), db, cache, user_id) if isinstance(k, str) else k
-                resolved_val = await cls.resolve_structure(v, db, cache, user_id)
+                resolved_key = await cls.resolve_text(str(k), db, cache, user_id, environment_variables) if isinstance(k, str) else k
+                resolved_val = await cls.resolve_structure(v, db, cache, user_id, environment_variables)
                 new_dict[resolved_key] = resolved_val
             return new_dict
 
         elif isinstance(data, list):
-            return [await cls.resolve_structure(item, db, cache, user_id) for item in data]
+            return [await cls.resolve_structure(item, db, cache, user_id, environment_variables) for item in data]
 
         return data

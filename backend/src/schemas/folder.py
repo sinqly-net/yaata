@@ -39,6 +39,7 @@ class OpenApiSyncDTO(BaseModel):
 class FolderDTO(BaseSchema):
     model_config = ConfigDict(extra="ignore")
     name: str
+    sort_order: Optional[int] = None
     collection_id: Optional[UUID] = None
     parent_id: Optional[UUID] = None
     openapi_url: Optional[str] = None

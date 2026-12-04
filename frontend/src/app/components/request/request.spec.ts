@@ -93,6 +93,28 @@ describe('Request Component', () => {
     expect(sendSpy).not.toHaveBeenCalled();
   });
 
+  it('shows the WebSocket view for socket requests and destroys it when switching to HTTP', () => {
+    requestStore.setRequest({
+      id: 'socket-1',
+      name: 'Echo',
+      request_type: 'websocket',
+      url: 'wss://echo.example.test',
+      method: 'GET',
+      body: null,
+      headers: [],
+      query_params: [],
+      created_at: new Date(),
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-websocket-request')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-request-result')).toBeNull();
+
+    requestStore.setRequest({...requestStore.toObject(), request_type: 'http'});
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-websocket-request')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-request-result')).not.toBeNull();
+  });
+
   it('should update split percentage on dragging with mouse', () => {
     const container = component.splitContainer()?.nativeElement;
     if (container) {

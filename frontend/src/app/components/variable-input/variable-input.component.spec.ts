@@ -88,4 +88,12 @@ describe('VariableInputComponent', () => {
     expect(component.value()).toBe('Bearer ');
     expect(component.isPickerOpen()).toBe(false);
   });
+
+  it('can hide environment options in the request variable picker', () => {
+    fixture.componentRef.setInput('showEnvironmentVariables', false);
+    component.isPickerOpen.set(true);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).not.toContain('Collection-Environment');
+  });
 });

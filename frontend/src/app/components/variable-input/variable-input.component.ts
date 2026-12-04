@@ -1,13 +1,10 @@
 import {
   Component,
   computed,
-  ElementRef,
-  inject,
   input,
   model,
   output,
   signal,
-  viewChild
 } from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {VariablePickerComponent} from 'components/variable-picker/variable-picker.component';
@@ -35,6 +32,7 @@ export class VariableInputComponent {
   inputClass = input<string>('');
   containerClass = input<string>('');
   showAddButton = input<boolean>(true);
+  showEnvironmentVariables = input<boolean>(true);
   id = input<string>('');
 
   keydownEnter = output<KeyboardEvent>();

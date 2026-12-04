@@ -5,6 +5,7 @@ import { GlobalSelectionStore } from 'stores/global-selection-store';
 import { CurrentRequestStore } from 'stores/current-request.store';
 import { TreeContextMenuService } from 'services/tree-context-menu.service';
 import { ComponentRef } from '@angular/core';
+import {RequestMoveService} from 'services/request-move.service';
 
 describe('RequestItem', () => {
   let component: RequestItem;
@@ -33,6 +34,10 @@ describe('RequestItem', () => {
           provide: GlobalSelectionStore,
           useValue: {},
         },
+        {
+          provide: RequestMoveService,
+          useValue: {isMoving: () => false, moveTreeItem: vi.fn()},
+        },
       ],
     }).compileComponents();
 
@@ -52,6 +57,16 @@ describe('RequestItem', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.textContent).toContain('GET');
     expect(compiled.textContent).toContain('Get Users List');
+  });
+
+  it('marks WebSocket requests with a protocol badge instead of an HTTP method', () => {
+    componentRef.setInput('request', {...mockRequest, request_type: 'websocket'});
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).toContain('WS');
+    expect(compiled.textContent).not.toContain('GET');
+    expect(compiled.querySelector('[aria-label="WebSocket-Anfrage"]')).not.toBeNull();
   });
 
   it('should expose the request row as a draggable source', () => {

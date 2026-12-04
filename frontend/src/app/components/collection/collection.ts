@@ -1,4 +1,5 @@
 import {Component, ElementRef, effect, HostListener, inject, signal, viewChild} from '@angular/core';
+import {dropTargetForElements} from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import {Request} from 'components/request/request';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {CurrentRequestStore} from 'stores/current-request.store';
@@ -18,6 +19,7 @@ import {CollectionTransferModalComponent} from 'components/collection/collection
 import {RequestMoveService} from 'services/request-move.service';
 import {exportCollectionAsYaata} from 'utils/collection-transfer';
 import {OpenApiLinkModalComponent} from 'components/collection/openapi-link-modal/openapi-link-modal.component';
+import {orderFolders} from 'utils/tree-order';
 
 @Component({
   selector: 'app-collection',
@@ -55,6 +57,7 @@ export class Collection {
   openApiLinkModal = viewChild(OpenApiLinkModalComponent);
   private readonly actionMenuTrigger = viewChild<ElementRef<HTMLButtonElement>>('actionMenuTrigger');
   private readonly actionMenu = viewChild<ElementRef<HTMLDivElement>>('actionMenu');
+  private readonly collectionRootDropTarget = viewChild<ElementRef<HTMLElement>>('collectionRootDropTarget');
 
   isSidebarOpen = signal<boolean>(true);
   isActionsMenuOpen = signal<boolean>(false);
@@ -84,6 +87,40 @@ export class Collection {
         this.contextMenuService.requestMenuEvent.set(null);
       }
     });
+
+    effect((onCleanup) => {
+      const element = this.collectionRootDropTarget()?.nativeElement;
+      if (!element) return;
+
+      onCleanup(dropTargetForElements({
+        element,
+        canDrop: ({source, input}) => {
+          const data = source.data;
+          const collectionId = this.globalSelectionStore.selectedCollection?.()?.id;
+          if (data['type'] !== 'yaata/tree-item'
+            || data['itemType'] !== 'folder'
+            || typeof data['itemId'] !== 'string'
+            || !collectionId
+            || data['collectionId'] !== collectionId
+            || this.requestMoveService.isMoving()) return false;
+          const hovered = typeof document.elementFromPoint === 'function'
+            ? document.elementFromPoint(input.clientX, input.clientY)
+            : null;
+          return !hovered?.closest('[data-tree-item]');
+        },
+        onDrop: ({source}) => {
+          const data = source.data;
+          const collectionId = this.globalSelectionStore.selectedCollection?.()?.id;
+          if (typeof data['itemId'] !== 'string' || !collectionId) return;
+          const rootFolders = orderFolders(this.globalSelectionStore.selectedCollection?.()?.folders ?? []);
+          void this.requestMoveService.moveTreeItem('folder', data['itemId'] as UUID, null, rootFolders.length, collectionId);
+        },
+      }));
+    });
+  }
+
+  protected getOrderedRootFolders(folders: Folder[]): Folder[] {
+    return orderFolders(folders);
   }
 
   toggleSidebar() {
@@ -252,7 +289,7 @@ export class Collection {
     this.currentRequestStore.setRequest(req);
   }
 
-  onFolderSaved(folder: Folder) {
+  onFolderSaved() {
     this.globalSelectionStore.reloadWorkspaces();
   }
 

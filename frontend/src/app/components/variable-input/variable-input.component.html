@@ -23,7 +23,7 @@
             [class.cursor-pointer]="!disabled()"
             class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-950/80 border border-sky-500/50 hover:border-sky-400 hover:bg-sky-900/60 text-sky-200 text-[11px] font-mono shadow-sm group select-none transition-all shrink-0"
             [title]="!disabled() ? 'Klicken zum Bearbeiten' : ''">
-            <span class="font-medium text-slate-100">{{ segment.requestName }}</span>
+            <span class="font-medium text-slate-100">{{ segment.requestName === 'env' ? 'Environment' : segment.requestName }}</span>
             @if (segment.fieldPath) {
               <span class="text-sky-400 font-bold">.</span>
               <span class="text-amber-300 font-medium">{{ segment.fieldPath }}</span>
@@ -94,4 +94,5 @@
   [(isOpen)]="isPickerOpen"
   [initialRequestName]="editingRequestName()"
   [initialFieldPath]="editingFieldPath()"
+  [showEnvironmentVariables]="showEnvironmentVariables()"
   (selected)="onVariableSelected($event)" />

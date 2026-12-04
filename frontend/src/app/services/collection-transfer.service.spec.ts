@@ -63,6 +63,7 @@ describe('CollectionTransferService', () => {
     expect(requestService.createRequest).toHaveBeenCalledWith(expect.objectContaining({
       name: 'List users',
       folder_id: 'nested-folder',
+      request_type: 'http',
       query_params: [{key: 'active', value: 'true', disabled: false}],
     }));
   });

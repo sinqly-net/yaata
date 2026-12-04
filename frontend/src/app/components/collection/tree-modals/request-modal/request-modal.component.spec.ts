@@ -61,10 +61,29 @@ describe('RequestModalComponent', () => {
       name: 'New Test Request',
       folder_id: 'f-1' as UUID,
       method: 'GET',
+      request_type: 'http',
       url: 'https://api.test.com',
     });
     expect(savedRequest).toBe(mockCreated);
     expect(component.isOpen()).toBe(false);
+  });
+
+  it('creates a WebSocket request without changing the HTTP method defaults', () => {
+    vi.spyOn(requestService, 'createRequest').mockReturnValue(of({} as Request));
+    component.openCreate('f-1' as UUID, [{id: 'f-1' as UUID, name: 'Folder 1'}]);
+    component.name.set('Socket');
+    component.requestType.set('websocket');
+    component.url.set('wss://echo.example.test');
+
+    component.onSubmit();
+
+    expect(requestService.createRequest).toHaveBeenCalledWith({
+      name: 'Socket',
+      folder_id: 'f-1' as UUID,
+      method: 'GET',
+      request_type: 'websocket',
+      url: 'wss://echo.example.test',
+    });
   });
 
   it('should open in rename mode and submit rename', () => {

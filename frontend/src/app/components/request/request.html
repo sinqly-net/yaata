@@ -1,3 +1,6 @@
+@if (currenRequestStore.request_type() === 'websocket') {
+  <app-websocket-request class="h-full min-h-0 w-full"></app-websocket-request>
+} @else {
 <div #splitContainer class="flex flex-col h-full min-h-0 w-full overflow-hidden select-none" [class.select-none]="isDragging()">
   <!-- Request Configuration Panel (Top) -->
   <section
@@ -52,3 +55,4 @@
     <app-request-result class="h-full flex flex-col min-h-0"></app-request-result>
   </section>
 </div>
+}

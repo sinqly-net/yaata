@@ -4,7 +4,17 @@ import {Observable} from 'rxjs';
 import {environment} from 'root/environments/environment';
 import {CollectionAccess, CollectionAccessRights} from 'types/CollectionAccess';
 import {Collection} from 'types/Collection';
+import {CollectionEnvironment} from 'types/CollectionEnvironment';
 import {UUID} from 'types/UUID';
+
+export type CollectionItemType = 'folder' | 'request';
+
+export interface CollectionReorderItem {
+  item_type: CollectionItemType;
+  item_id: UUID;
+  target_parent_id: UUID | null;
+  target_index: number;
+}
 
 @Injectable({providedIn: 'root'})
 export class CollectionService {
@@ -15,6 +25,29 @@ export class CollectionService {
     return this.http.post<Collection>(
       `${this.backendUrl}/collection`,
       {workspace_id: workspaceId, name},
+      {withCredentials: true}
+    );
+  }
+
+  getEnvironments(collectionId: UUID): Observable<{environments: CollectionEnvironment[]}> {
+    return this.http.get<{environments: CollectionEnvironment[]}>(
+      `${this.backendUrl}/collection/${collectionId}/environments`,
+      {withCredentials: true}
+    );
+  }
+
+  updateEnvironments(collectionId: UUID, environments: CollectionEnvironment[]): Observable<{environments: CollectionEnvironment[]}> {
+    return this.http.put<{environments: CollectionEnvironment[]}>(
+      `${this.backendUrl}/collection/${collectionId}/environments`,
+      {environments},
+      {withCredentials: true}
+    );
+  }
+
+  reorderItem(collectionId: UUID, item: CollectionReorderItem): Observable<{message: string}> {
+    return this.http.post<{message: string}>(
+      `${this.backendUrl}/collection/${collectionId}/reorder`,
+      item,
       {withCredentials: true}
     );
   }

@@ -2,13 +2,14 @@ import {inject, Injectable} from '@angular/core';
 import {HttpClient} from '@angular/common/http';
 import {Observable} from 'rxjs';
 import {environment} from 'root/environments/environment';
-import {Request} from 'types/Request';
+import {Request, RequestType} from 'types/Request';
 import {UUID} from 'types/UUID';
 
 export interface CreateRequestPayload {
   name: string;
   folder_id: UUID;
   method?: string;
+  request_type?: RequestType;
   url?: string;
   headers?: any[];
   query_params?: any[];
@@ -18,6 +19,7 @@ export interface CreateRequestPayload {
 export interface UpdateRequestPayload {
   name?: string;
   method?: string;
+  request_type?: RequestType;
   url?: string;
   headers?: any[];
   query_params?: any[];

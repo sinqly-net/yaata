@@ -10,6 +10,36 @@
     </div>
 
     <app-collection-select class="min-w-0 max-w-[220px] flex-1" (createCollection)="openCreateCollection()"></app-collection-select>
+
+    @if (globalSelectionStore.selectedCollection?.()) {
+      <label class="flex min-w-0 items-center">
+        <span class="sr-only">Environment auswählen</span>
+        <select
+          [ngModel]="environmentSelection.selectedEnvironmentId() || ''"
+          (ngModelChange)="selectEnvironment($event)"
+          aria-label="Environment auswählen"
+          [disabled]="environmentSelection.isLoading()"
+          class="max-w-[150px] rounded-lg border border-slate-600/70 bg-slate-700/70 px-2.5 py-2 text-xs text-slate-200 outline-none transition-colors hover:bg-slate-700 focus:border-sky-500">
+          <option value="">{{ environmentSelection.isLoading() ? 'Wird geladen…' : 'Kein Environment' }}</option>
+          @for (environment of environmentSelection.environments(); track environment.id) {
+            <option [value]="environment.id">{{ environment.name }}</option>
+          }
+        </select>
+      </label>
+      @if (environmentSelection.errorMessage()) {
+        <span role="alert" class="text-[10px] text-rose-300">{{ environmentSelection.errorMessage() }}</span>
+      }
+      <button
+        type="button"
+        (click)="openEnvironmentManager()"
+        class="flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-600/70 bg-slate-700/70 px-2.5 py-2 text-xs text-slate-300 transition-colors hover:bg-slate-700 hover:text-white cursor-pointer"
+        aria-label="Environments verwalten">
+        <svg class="h-3.5 w-3.5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v8m-4-4h8m7 0a11 11 0 11-22 0 11 11 0 0122 0z" />
+        </svg>
+        <span class="font-medium">Umgebungen</span>
+      </button>
+    }
   </div>
 
   @if (globalSelectionStore.selectedWorkspace?.()) {
@@ -43,3 +73,4 @@
 <app-workspace-modal></app-workspace-modal>
 <app-workspace-share-modal></app-workspace-share-modal>
 <app-collection-modal></app-collection-modal>
+<app-collection-environment-modal></app-collection-environment-modal>

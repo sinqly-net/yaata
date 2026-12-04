@@ -2,10 +2,18 @@
   <!-- Folder Header -->
   <div
     #folderDropTarget
-    class="flex items-center gap-1.5 py-1 px-2 my-0.5 rounded text-left transition-colors duration-100 cursor-pointer text-slate-300 hover:bg-slate-700/50 hover:text-white text-xs group"
-    [class.bg-sky-900/50]="isDragTarget()"
-    [class.ring-1]="isDragTarget()"
-    [class.ring-sky-400]="isDragTarget()"
+    data-tree-item="true"
+    class="flex items-center gap-1.5 py-1 px-2 my-0.5 rounded text-left transition-colors duration-100 text-slate-300 hover:bg-slate-700/50 hover:text-white text-xs group"
+    [class.bg-sky-900/50]="dropPosition() === 'inside'"
+    [class.ring-1]="dropPosition() === 'inside'"
+    [class.ring-sky-400]="dropPosition() === 'inside'"
+    [class.border-t-2]="dropPosition() === 'before'"
+    [class.border-b-2]="dropPosition() === 'after'"
+    [class.border-sky-400]="dropPosition() === 'before' || dropPosition() === 'after'"
+    [class.opacity-50]="isDragging()"
+    [class.cursor-grabbing]="isDragging()"
+    [class.cursor-grab]="!isDragging()"
+    [attr.aria-grabbed]="isDragging()"
     [style.padding-left]="(margin_index() * 12 + 6) + 'px'"
     (click)="toggle()"
     (contextmenu)="onContextMenu($event)"
@@ -58,11 +66,22 @@
   <!-- Children -->
   @if (isOpen()) {
     <div class="folder-children">
-      @for (child_folder of folder().folders; track child_folder.id) {
-        <app-folder-tree [folder]="child_folder" [margin_index]="margin_index() + 1"></app-folder-tree>
-      }
-      @for (request of folder().requests; track request.id) {
-        <app-request-item [request]="request" [folderId]="folder().id" [margin_index]="margin_index() + 1"></app-request-item>
+      @for (item of orderedChildren(); track item.id; let siblingIndex = $index) {
+        @if (item.type === 'folder') {
+          <app-folder-tree
+            [folder]="item.folder"
+            [parentFolderId]="folder().id"
+            [siblingIndex]="siblingIndex"
+            [margin_index]="margin_index() + 1"
+          ></app-folder-tree>
+        } @else {
+          <app-request-item
+            [request]="item.request"
+            [folderId]="folder().id"
+            [siblingIndex]="siblingIndex"
+            [margin_index]="margin_index() + 1"
+          ></app-request-item>
+        }
       }
     </div>
   }

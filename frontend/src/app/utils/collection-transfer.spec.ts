@@ -175,6 +175,7 @@ describe('collection transfer formats', () => {
           id: 'request-id',
           name: 'List users',
           method: 'POST',
+          request_type: 'websocket',
           url: 'https://api.example.test/users',
           headers: [{key: 'X-Count', value: 3, disabled: true}],
           query_params: [{key: 'enabled', value: false, disabled: false}],
@@ -200,6 +201,7 @@ describe('collection transfer formats', () => {
           requests: [{
             name: 'List users',
             method: 'POST',
+            request_type: 'websocket',
             url: 'https://api.example.test/users',
             headers: [{key: 'X-Count', value: 3, disabled: true}],
             query_params: [{key: 'enabled', value: false, disabled: false}],
@@ -220,6 +222,7 @@ describe('collection transfer formats', () => {
           name: 'List users',
           request: {
             method: 'POST',
+            request_type: 'websocket',
             headers: [{key: 'X-Count', value: 3, disabled: true}],
             query_params: [{key: 'enabled', value: false, disabled: false}],
             body: {user: {name: 'Ada'}, tags: ['admin', 'api']},

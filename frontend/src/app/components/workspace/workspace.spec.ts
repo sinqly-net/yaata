@@ -47,7 +47,11 @@ describe('Workspace', () => {
       imports: [Workspace],
       providers: [
         {provide: GlobalSelectionStore, useValue: mockGlobalStore},
-        {provide: CollectionService, useValue: {createCollection: vi.fn()}},
+        {provide: CollectionService, useValue: {
+          createCollection: vi.fn(),
+          getEnvironments: vi.fn(() => of({environments: []})),
+          updateEnvironments: vi.fn(() => of({environments: []})),
+        }},
         {provide: WorkspaceService, useValue: {
           getWorkspaceAccess: vi.fn(() => of([])),
           updateWorkspace: vi.fn(() => of(targetWorkspaceAccess.workspace)),

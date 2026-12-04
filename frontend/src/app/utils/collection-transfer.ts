@@ -1,11 +1,12 @@
 import {Collection} from 'types/Collection';
 import {Folder} from 'types/Folder';
 import {IKeyValue} from 'types/KeyValue';
-import {Request, RequestMethodes} from 'types/Request';
+import {Request, RequestMethodes, RequestType, RequestTypes} from 'types/Request';
 
 export interface TransferRequest {
   name: string;
   method: string;
+  request_type?: RequestType;
   url: string;
   headers: IKeyValue[];
   query_params: IKeyValue[];
@@ -516,9 +517,12 @@ function parseYaataRequest(value: unknown): TransferItem {
     throw new Error('Die YAATA-Collection enthält eine ungültige Anfrage.');
   }
   const request = value as Record<string, unknown>;
+  const requestType = request['request_type'] ?? 'http';
   if (typeof request['name'] !== 'string'
     || typeof request['method'] !== 'string'
     || !(RequestMethodes as readonly string[]).includes(request['method'])
+    || typeof requestType !== 'string'
+    || !(RequestTypes as readonly string[]).includes(requestType)
     || typeof request['url'] !== 'string'
     || !Array.isArray(request['headers'])
     || !Array.isArray(request['query_params'])) {
@@ -543,6 +547,7 @@ function parseYaataRequest(value: unknown): TransferItem {
     request: {
       name: request['name'],
       method: request['method'],
+      request_type: requestType as RequestType,
       url: request['url'],
       headers: parseKeyValues(request['headers']),
       query_params: parseKeyValues(request['query_params']),
@@ -568,10 +573,10 @@ function exportRequest(request: Request): Record<string, unknown> {
     };
   return {
     method: request.method || 'GET',
-    header: (request.headers ?? []).map(header => ({key: header.key, value: valueAsString(header.value), disabled: !!header.disabled})),
+    header: (request.headers ?? []).map(header => ({key: header.key, value: valueAsString(header.value), disabled: header.disabled})),
     url: {
       raw: url,
-      query: (request.query_params ?? []).map(parameter => ({key: parameter.key, value: valueAsString(parameter.value), disabled: !!parameter.disabled})),
+      query: (request.query_params ?? []).map(parameter => ({key: parameter.key, value: valueAsString(parameter.value), disabled: parameter.disabled})),
     },
     ...(body ? {body} : {}),
   };
@@ -604,6 +609,7 @@ export function exportCollectionAsYaata(collection: Collection): Record<string, 
     requests: (folder.requests ?? []).map(request => ({
       name: request.name,
       method: request.method,
+      request_type: request.request_type ?? 'http',
       url: request.url,
       headers: (request.headers ?? []).map(header => ({...header})),
       query_params: (request.query_params ?? []).map(parameter => ({...parameter})),

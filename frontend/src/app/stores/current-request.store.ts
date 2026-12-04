@@ -1,11 +1,12 @@
 import {patchState, signalStore, withMethods, withProps, withState} from '@ngrx/signals';
 import {inject} from '@angular/core';
-import {Request, RequestMethode} from 'types/Request';
+import {Request, RequestMethode, RequestType} from 'types/Request';
 import {RequestHistory} from 'types/RequestHistory';
 import {Requesting} from 'services/requesting';
 import {UUID} from 'types/UUID';
 
 interface CurrentRequestState extends Request {
+  request_type: RequestType;
   isExecuting: boolean;
   result: RequestHistory | null;
   executionHistory: RequestHistory[];
@@ -24,6 +25,7 @@ const initialState: CurrentRequestState = {
   query_params: [],
   headers: [],
   method: 'GET',
+  request_type: 'http',
   history: [],
   isExecuting: false,
   result: null,
@@ -43,12 +45,15 @@ export const CurrentRequestStore = signalStore(
     setRequest(request: Request) {
       patchState(store, {
         ...request,
+        request_type: request.request_type ?? 'http',
         result: null,
         selectedHistoryId: null,
         errorMessage: null,
       });
 
-      if (request.id) {
+      if ((request.request_type ?? 'http') === 'websocket') {
+        patchState(store, {executionHistory: [], isHistoryLoading: false, selectedHistoryId: null});
+      } else if (request.id) {
         this.loadHistory(request.id);
       } else {
         patchState(store, {executionHistory: []});
@@ -87,7 +92,7 @@ export const CurrentRequestStore = signalStore(
 
     loadHistory(requestId?: UUID) {
       const id = requestId || store.id();
-      if (!id) return;
+      if (!id || store.request_type() === 'websocket') return;
 
       patchState(store, {isHistoryLoading: true});
       store._requesting.getHistory(id).subscribe({
@@ -130,6 +135,7 @@ export const CurrentRequestStore = signalStore(
     },
 
     sendRequest() {
+      if (store.request_type() === 'websocket') return;
       const reqObj: Request = {
         id: store.id(),
         created_at: store.created_at(),
@@ -140,6 +146,7 @@ export const CurrentRequestStore = signalStore(
         query_params: store.query_params(),
         headers: store.headers(),
         method: store.method(),
+        request_type: store.request_type(),
       };
 
       patchState(store, {isExecuting: true, errorMessage: null});
@@ -195,6 +202,7 @@ export const CurrentRequestStore = signalStore(
         query_params: store.query_params(),
         headers: store.headers(),
         method: store.method(),
+        request_type: store.request_type(),
         history: store.history?.(),
       } as Request;
     },

@@ -51,7 +51,7 @@ describe('FolderTree', () => {
         },
         {
           provide: RequestMoveService,
-          useValue: { isMoving: () => false, moveRequest: vi.fn() },
+          useValue: {isMoving: () => false, moveTreeItem: vi.fn()},
         },
       ],
     }).compileComponents();
@@ -76,7 +76,7 @@ describe('FolderTree', () => {
 
   it('should toggle collapse and expand when toggle is called or header is clicked', () => {
     const compiled = fixture.nativeElement as HTMLElement;
-    const header = compiled.querySelector('.cursor-pointer') as HTMLElement;
+    const header = compiled.querySelector('[data-tree-item]') as HTMLElement;
     expect(header).toBeTruthy();
 
     header.click();

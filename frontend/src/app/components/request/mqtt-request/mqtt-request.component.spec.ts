@@ -1,5 +1,6 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
-import {signal} from '@angular/core';
+import {NO_ERRORS_SCHEMA, signal} from '@angular/core';
+import {FormsModule} from '@angular/forms';
 import {Observable, of, Subject} from 'rxjs';
 import {MqttRequestComponent} from './mqtt-request.component';
 import {CurrentRequestStore} from 'stores/current-request.store';
@@ -8,6 +9,8 @@ import {MqttRequestService, MqttSubscribeFrame} from 'services/mqtt-request.serv
 import {RequestService} from 'services/request.service';
 import {MqttRequestConfig, Request} from 'types/Request';
 import {UUID} from 'types/UUID';
+import {I18nPipe} from 'pipes/i18n.pipe';
+import {LanguageService} from 'services/language.service';
 
 const CONFIG: MqttRequestConfig = {
   host: 'mqtt.example.test', port: 1883, topic: 'events/test', action: 'subscribe', payload: '',
@@ -51,12 +54,15 @@ describe('MqttRequestComponent', () => {
         {provide: MqttRequestService, useValue: mqttService},
         {provide: EnvironmentSelectionService, useValue: {selectedEnvironmentId: signal(null)}},
       ],
-    }).overrideComponent(MqttRequestComponent, {set: {template: ''}}).compileComponents();
+    }).overrideComponent(MqttRequestComponent, {set: {imports: [FormsModule, I18nPipe], schemas: [NO_ERRORS_SCHEMA]}}).compileComponents();
 
+    TestBed.inject(LanguageService).setLanguage('de');
     fixture = TestBed.createComponent(MqttRequestComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   });
+
+  afterEach(() => TestBed.inject(LanguageService).setLanguage('de'));
 
   it('loads the saved configuration and saves edits before publishing', async () => {
     expect(component.configuration()).toEqual(CONFIG);
@@ -126,5 +132,30 @@ describe('MqttRequestComponent', () => {
 
     expect(component.configuration().topic).toBe('another/topic');
     expect(component.messages()).toEqual([]);
+  });
+
+  it('updates local errors in the selected language without translating broker errors', async () => {
+    component.setHost('');
+    await component.saveConfiguration();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toBe('Bitte gib einen MQTT-Broker-Host an.');
+
+    TestBed.inject(LanguageService).setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toBe('Please enter an MQTT broker host.');
+
+    component.setHost('mqtt.example.test');
+    await component.startSubscription();
+    stream.next({type: 'error', message: 'request.mqtt.errors.host'});
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toBe('request.mqtt.errors.host');
+  });
+
+  it('interpolates the published topic and qos without translating the topic', async () => {
+    TestBed.inject(LanguageService).setLanguage('en');
+    component.setAction('publish');
+    await component.publishMessage();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Published to events/test (QoS 0)');
   });
 });

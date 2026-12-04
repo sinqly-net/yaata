@@ -3,10 +3,11 @@ import {Router} from '@angular/router';
 import {Collection} from 'types/Collection';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {TooltipDirective} from 'directive/tooltip.directive';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 @Component({
   selector: 'app-collection-select',
-  imports: [TooltipDirective],
+  imports: [TooltipDirective, I18nPipe],
   templateUrl: './collection-select.component.html',
   styleUrl: './collection-select.component.scss',
 })

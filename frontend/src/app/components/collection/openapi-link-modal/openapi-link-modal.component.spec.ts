@@ -1,9 +1,11 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
-import {of} from 'rxjs';
+import {of, throwError} from 'rxjs';
 import {FolderService} from 'services/folder.service';
+import {LanguageService} from 'services/language.service';
 import {Folder} from 'types/Folder';
 import {UUID} from 'types/UUID';
 import {OpenApiLinkModalComponent} from './openapi-link-modal.component';
+import {ImportError} from 'utils/import-diagnostics';
 
 describe('OpenApiLinkModalComponent', () => {
   let fixture: ComponentFixture<OpenApiLinkModalComponent>;
@@ -42,7 +44,7 @@ describe('OpenApiLinkModalComponent', () => {
 
     expect(folderService.linkOpenApi).toHaveBeenCalledWith(folder.id, linked.openapi_url);
     expect(component.folder()).toBe(linked);
-    expect(component.statusMessage()).toContain('verknüpft');
+    expect(component.statusKey()).toBe('collection.openapi.linked');
     expect(changed).toBe(true);
   });
 
@@ -54,7 +56,7 @@ describe('OpenApiLinkModalComponent', () => {
     await component.saveLink();
 
     expect(linkSpy).not.toHaveBeenCalled();
-    expect(component.errorMessage()).toContain('gültige HTTP- oder HTTPS-URL');
+    expect(component.errorKey()).toBe('collection.openapi.invalidUrl');
   });
 
   it('synchronizes a linked folder and reports counts', async () => {
@@ -65,7 +67,17 @@ describe('OpenApiLinkModalComponent', () => {
     await component.synchronize();
 
     expect(folderService.syncOpenApi).toHaveBeenCalledWith(folder.id, linked.openapi_url);
-    expect(component.statusMessage()).toContain('2 neu, 1 aktualisiert, 3 unverändert');
+    expect(component.statusKey()).toBe('collection.openapi.report');
+    expect(component.syncReport()).toEqual({created: 2, updated: 1, unchanged: 3});
+
+    const language = TestBed.inject(LanguageService);
+    language.setLanguage('de');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('2 neu, 1 aktualisiert, 3 unverändert');
+    language.setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('2 new, 1 updated, 3 unchanged');
+    language.setLanguage('de');
   });
 
   it('unlinks without deleting folders or requests', async () => {
@@ -78,6 +90,35 @@ describe('OpenApiLinkModalComponent', () => {
 
     expect(folderService.unlinkOpenApi).toHaveBeenCalledWith(folder.id);
     expect(component.folder()).toBe(unlinked);
-    expect(component.statusMessage()).toContain('nicht gelöscht');
+    expect(component.statusKey()).toBe('collection.openapi.unlinked');
+  });
+
+  it('translates parser errors without changing server messages', async () => {
+    const linked = {...folder, openapi_url: 'https://api.example.test/openapi.json'};
+    vi.spyOn(folderService, 'syncOpenApi').mockRejectedValue(new ImportError('import.errors.invalidJson'));
+    component.openForFolder(linked);
+    await component.synchronize();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('kein gültiges JSON');
+    TestBed.inject(LanguageService).setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('valid JSON');
+    TestBed.inject(LanguageService).setLanguage('de');
+  });
+
+  it('preserves external errors and uses a key only for its own fallback', async () => {
+    component.openForFolder(folder);
+    component.url.set('https://api.example.test/openapi.json');
+    vi.spyOn(folderService, 'linkOpenApi')
+      .mockReturnValueOnce(throwError(() => ({error: {detail: 'External detail'}})))
+      .mockReturnValueOnce(throwError(() => ({})));
+
+    await component.saveLink();
+    expect(component.errorMessage()).toBe('External detail');
+    expect(component.errorKey()).toBeNull();
+
+    await component.saveLink();
+    expect(component.errorMessage()).toBeNull();
+    expect(component.errorKey()).toBe('collection.openapi.saveError');
   });
 });

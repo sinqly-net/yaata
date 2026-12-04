@@ -29,6 +29,6 @@
     [class.bg-slate-800/80]="!isSelected()"
     [class.text-slate-400]="!isSelected()"
     class="text-[10px] px-1.5 py-0.2 rounded-full font-mono font-medium ml-0.5">
-    {{ collection().folders.length }} Ordner
+    {{ (collection().folders.length === 1 ? 'workspace.collection.folderCountOne' : 'workspace.collection.folderCountOther') | i18n:{count: collection().folders.length} }}
   </span>
 </button>

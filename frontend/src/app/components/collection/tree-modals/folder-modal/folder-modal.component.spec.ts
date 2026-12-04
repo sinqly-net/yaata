@@ -3,7 +3,7 @@ import {FolderModalComponent} from './folder-modal.component';
 import {FolderService} from 'services/folder.service';
 import {provideHttpClient} from '@angular/common/http';
 import {provideHttpClientTesting} from '@angular/common/http/testing';
-import {of} from 'rxjs';
+import {of, throwError} from 'rxjs';
 import {Folder} from 'types/Folder';
 import {UUID} from 'types/UUID';
 
@@ -29,6 +29,24 @@ describe('FolderModalComponent', () => {
 
   it('should be closed initially', () => {
     expect(component.isOpen()).toBe(false);
+  });
+
+  it('distinguishes validation, external and fallback errors', () => {
+    component.openCreate('col-1' as UUID);
+    component.onSubmit();
+    expect(component.errorKey()).toBe('collection.folder.nameRequired');
+
+    vi.spyOn(folderService, 'createFolder')
+      .mockReturnValueOnce(throwError(() => ({error: {detail: 'External detail'}})))
+      .mockReturnValueOnce(throwError(() => ({})));
+    component.name.set('Example');
+    component.onSubmit();
+    expect(component.errorMessage()).toBe('External detail');
+    expect(component.errorKey()).toBeNull();
+
+    component.onSubmit();
+    expect(component.errorMessage()).toBeNull();
+    expect(component.errorKey()).toBe('collection.folder.createError');
   });
 
   it('should open in create mode and submit new folder', () => {

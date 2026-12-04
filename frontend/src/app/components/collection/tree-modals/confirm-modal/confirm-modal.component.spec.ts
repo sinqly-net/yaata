@@ -8,6 +8,7 @@ import {of} from 'rxjs';
 import {Folder} from 'types/Folder';
 import {Request} from 'types/Request';
 import {UUID} from 'types/UUID';
+import {LanguageService} from 'services/language.service';
 
 describe('ConfirmModalComponent', () => {
   let component: ConfirmModalComponent;
@@ -54,6 +55,20 @@ describe('ConfirmModalComponent', () => {
 
   it('should be closed initially', () => {
     expect(component.isOpen()).toBe(false);
+  });
+
+  it('updates the confirmation language without translating the folder name as a key', () => {
+    const language = TestBed.inject(LanguageService);
+    const folder = {...mockFolder, name: 'collection.menu.deleteFolder'};
+    language.setLanguage('de');
+    component.openDeleteFolder(folder);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Ordner "collection.menu.deleteFolder"');
+
+    language.setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('folder "collection.menu.deleteFolder"');
+    language.setLanguage('de');
   });
 
   it('should handle delete folder confirmation', () => {

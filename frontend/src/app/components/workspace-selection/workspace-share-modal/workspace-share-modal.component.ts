@@ -5,11 +5,13 @@ import {WorkspaceAccessRights, WorkspaceMember} from 'types/WorkspaceAccess';
 import {Workspace} from 'types/Workspace';
 import {UUID} from 'types/UUID';
 import {FormsModule} from '@angular/forms';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 @Component({
   selector: 'app-workspace-share-modal',
   imports: [
-    FormsModule
+    FormsModule,
+    I18nPipe
   ],
   templateUrl: './workspace-share-modal.component.html',
   styleUrl: './workspace-share-modal.component.scss',
@@ -25,6 +27,7 @@ export class WorkspaceShareModal {
   accessList = signal<WorkspaceMember[]>([]);
   isLoading = signal<boolean>(false);
   errorMessage = signal<string | null>(null);
+  errorKey = signal<string | null>(null);
   successMessage = signal<string | null>(null);
 
   constructor() {
@@ -41,6 +44,7 @@ export class WorkspaceShareModal {
     this.targetWorkspace.set(ws);
     this.isOpen.set(true);
     this.errorMessage.set(null);
+    this.errorKey.set(null);
     this.successMessage.set(null);
   }
 
@@ -73,18 +77,20 @@ export class WorkspaceShareModal {
 
     this.isLoading.set(true);
     this.errorMessage.set(null);
+    this.errorKey.set(null);
     this.successMessage.set(null);
 
     this.workspaceService.shareWorkspace(ws.id, email, this.selectedPermission()).subscribe({
       next: () => {
         this.emailInput.set('');
-        this.successMessage.set(`Workspace erfolgreich für ${email} freigegeben.`);
+        this.successMessage.set(email);
         this.loadAccessList(ws.id);
         setTimeout(() => this.successMessage.set(null), 3000);
       },
       error: (err) => {
         this.isLoading.set(false);
-        this.errorMessage.set(err?.error?.detail || 'Fehler beim Teilen des Workspaces');
+        this.errorMessage.set(err?.error?.detail || null);
+        this.errorKey.set(err?.error?.detail ? null : 'workspace.errors.share');
       },
     });
   }
@@ -94,13 +100,16 @@ export class WorkspaceShareModal {
     if (!userId || !ws?.id) return;
 
     this.isLoading.set(true);
+    this.errorMessage.set(null);
+    this.errorKey.set(null);
     this.workspaceService.revokeWorkspaceAccess(ws.id, userId).subscribe({
       next: () => {
         this.loadAccessList(ws.id);
       },
       error: (err) => {
         this.isLoading.set(false);
-        this.errorMessage.set(err?.error?.detail || 'Fehler beim Entfernen des Zugriffs');
+        this.errorMessage.set(err?.error?.detail || null);
+        this.errorKey.set(err?.error?.detail ? null : 'workspace.errors.revoke');
       },
     });
   }

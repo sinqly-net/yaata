@@ -5,9 +5,9 @@
 
   <div class="shrink-0 flex items-center justify-between">
     <app-tabs (selectedChange)="setSelectedWorkingTab($event)" [selected]="selectedWorkingTab">
-      <app-tab-item key="body" [badge]="bodyParamsCount() > 0 ? bodyParamsCount() : null">Body</app-tab-item>
-      <app-tab-item key="query_params" [badge]="activeParamsCount() > 0 ? activeParamsCount() : null">Parameters</app-tab-item>
-      <app-tab-item key="headers" [badge]="activeHeadersCount() > 0 ? activeHeadersCount() : null">Headers</app-tab-item>
+      <app-tab-item key="body" [badge]="bodyParamsCount() > 0 ? bodyParamsCount() : null">{{ 'request.tabs.body' | i18n }}</app-tab-item>
+      <app-tab-item key="query_params" [badge]="activeParamsCount() > 0 ? activeParamsCount() : null">{{ 'request.tabs.parameters' | i18n }}</app-tab-item>
+      <app-tab-item key="headers" [badge]="activeHeadersCount() > 0 ? activeHeadersCount() : null">{{ 'request.tabs.headers' | i18n }}</app-tab-item>
     </app-tabs>
   </div>
 

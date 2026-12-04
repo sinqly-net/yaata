@@ -3,11 +3,13 @@ import {firstValueFrom} from 'rxjs';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {CollectionItemType, CollectionService} from 'services/collection.service';
 import {UUID} from 'types/UUID';
+import {injectServiceTranslations} from 'services/service-translations';
 
 @Injectable({providedIn: 'root'})
 export class RequestMoveService {
   private readonly collectionService = inject(CollectionService);
   private readonly globalSelectionStore = inject(GlobalSelectionStore);
+  private readonly translate = injectServiceTranslations();
 
   readonly errorMessage = signal<string | null>(null);
   readonly isMoving = signal<boolean>(false);
@@ -33,7 +35,7 @@ export class RequestMoveService {
       this.globalSelectionStore.reloadWorkspaces(collectionId);
     } catch (error) {
       const detail = (error as {error?: {detail?: string}} | null)?.error?.detail;
-      this.errorMessage.set(detail || 'Das Element konnte nicht verschoben oder sortiert werden.');
+      this.errorMessage.set(detail || this.translate.instant('service.errors.itemMoveFailed'));
     } finally {
       this.isMoving.set(false);
     }

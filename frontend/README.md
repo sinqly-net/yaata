@@ -36,6 +36,12 @@ ng build
 
 This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
 
+## Translations
+
+The interface uses `ngx-translate`. Language-neutral keys in templates are resolved using the language catalogs `src/app/i18n/de.ts` and `src/app/i18n/en.ts`; never use user-provided request content or names as translation keys. Dynamic text uses named interpolation parameters. The language selector applies changes immediately, stores the selection locally when available, and defaults to German. The HTML document language follows the selection.
+
+To add another language, create its catalog with the same keys and interpolation parameters, register it in `translations.ts`, and add its code and native label to `availableLanguages`. German is the fallback for missing translations. The catalog consistency test checks all registered translations for matching keys and parameters.
+
 ## Running unit tests
 
 To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:

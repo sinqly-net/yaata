@@ -1,5 +1,6 @@
 import {IKeyValue} from 'types/KeyValue';
 import {RequestMethode} from 'types/Request';
+import {ImportError} from './import-diagnostics';
 
 export interface OpenApiOperation {
   method: RequestMethode;
@@ -25,16 +26,16 @@ function resolveReference(value: unknown, document: JsonObject, trail = new Set<
 
   const reference = value['$ref'] as string;
   if (!reference.startsWith('#/')) {
-    throw new Error(`Externe OpenAPI-Referenz wird nicht unterstützt: ${reference}`);
+    throw new ImportError('import.errors.openApiExternalReference', {reference});
   }
-  if (trail.has(reference)) throw new Error(`Zyklische OpenAPI-Referenz: ${reference}`);
+  if (trail.has(reference)) throw new ImportError('import.errors.openApiCyclicReference', {reference});
 
   const target = reference.slice(2).split('/').reduce<unknown>((current, part) => {
     if (!isObject(current) && !Array.isArray(current)) return undefined;
     const key = part.replace(/~1/g, '/').replace(/~0/g, '~');
     return (current as JsonObject)[key];
   }, document);
-  if (target === undefined) throw new Error(`OpenAPI-Referenz nicht gefunden: ${reference}`);
+  if (target === undefined) throw new ImportError('import.errors.openApiReferenceNotFound', {reference});
 
   const nextTrail = new Set(trail);
   nextTrail.add(reference);
@@ -81,13 +82,13 @@ function toKeyValue(name: string, value: unknown): IKeyValue {
 
 function resolveServerUrl(servers: unknown, specUrl: string): string {
   const server = Array.isArray(servers) && isObject(servers[0]) ? servers[0] : {url: '/'};
-  if (typeof server['url'] !== 'string') throw new Error('Ungültige OpenAPI-Server-URL.');
+  if (typeof server['url'] !== 'string') throw new ImportError('import.errors.openApiServerUrlTypeInvalid');
 
   const variables = isObject(server['variables']) ? server['variables'] : {};
   const serverPath = (server['url'] as string).replace(/\{([^}]+)}/g, (_match, variableName: string) => {
     const variable = variables[variableName];
     if (!isObject(variable) || typeof variable['default'] !== 'string') {
-      throw new Error(`Für die Server-Variable "${variableName}" fehlt ein Standardwert.`);
+      throw new ImportError('import.errors.openApiServerVariableMissingDefault', {variableName});
     }
     return variable['default'];
   });
@@ -96,10 +97,10 @@ function resolveServerUrl(servers: unknown, specUrl: string): string {
   try {
     base = new URL(serverPath, specUrl);
   } catch {
-    throw new Error('Die OpenAPI-Server-URL ist ungültig.');
+    throw new ImportError('import.errors.openApiServerUrlInvalid');
   }
   if (base.protocol !== 'http:' && base.protocol !== 'https:') {
-    throw new Error('OpenAPI-Server müssen HTTP oder HTTPS verwenden.');
+    throw new ImportError('import.errors.openApiServerProtocolUnsupported');
   }
   return `${base.origin}${base.pathname.replace(/\/$/, '')}`;
 }
@@ -113,10 +114,10 @@ function getParamValue(parameter: JsonObject, schema: unknown, document: JsonObj
 export function parseOpenApiSpec(documentValue: unknown, specUrl: string): OpenApiOperation[] {
   if (!isObject(documentValue) || typeof documentValue['openapi'] !== 'string'
     || !/^3\.(0|1)\./.test(documentValue['openapi'])) {
-    throw new Error('Es wird eine OpenAPI-Spezifikation im JSON-Format (Version 3.0 oder 3.1) benötigt.');
+    throw new ImportError('import.errors.openApiVersionUnsupported');
   }
   const document = documentValue;
-  if (!isObject(document['paths'])) throw new Error('Die OpenAPI-Spezifikation enthält keine gültigen Pfade.');
+  if (!isObject(document['paths'])) throw new ImportError('import.errors.openApiPathsInvalid');
 
   const operations: OpenApiOperation[] = [];
   const rootServers = document['servers'];

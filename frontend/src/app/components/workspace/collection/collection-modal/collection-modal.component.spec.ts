@@ -47,7 +47,7 @@ describe('CollectionModalComponent', () => {
     component.nameInput.set('   ');
     component.save();
     expect(service.createCollection).not.toHaveBeenCalled();
-    expect(component.errorMessage()).toContain('Namen');
+    expect(component.errorKey()).toBe('workspace.collection.errors.nameRequired');
     service.createCollection.mockReturnValue(throwError(() => ({error: {detail: 'Kein Zugriff'}})));
     component.nameInput.set('API');
     component.save();

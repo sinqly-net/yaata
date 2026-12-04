@@ -4,6 +4,7 @@ import {Observable} from 'rxjs';
 import {environment} from 'root/environments/environment';
 import {UUID} from 'types/UUID';
 import {readCookie} from 'interceptor/auth.interceptor';
+import {injectServiceTranslations} from 'services/service-translations';
 
 export interface MqttPublishResult {
   topic: string;
@@ -19,6 +20,7 @@ export type MqttSubscribeFrame =
 @Injectable({providedIn: 'root'})
 export class MqttRequestService {
   private readonly http = inject(HttpClient);
+  private readonly translate = injectServiceTranslations();
   private readonly backendUrl = environment.backend_url;
 
   publish(requestId: UUID, environmentId: UUID | null): Observable<MqttPublishResult> {
@@ -45,9 +47,9 @@ export class MqttRequestService {
           });
           if (!response.ok) {
             if (response.status === 401) window.location.href = `${this.backendUrl}/auth/login`;
-            throw new Error(`MQTT-Abonnement fehlgeschlagen (HTTP ${response.status}).`);
+            throw new Error(this.translate.instant('service.errors.mqttFailed', {status: response.status}));
           }
-          if (!response.body) throw new Error('Die MQTT-Antwort enthält keinen lesbaren Stream.');
+          if (!response.body) throw new Error(this.translate.instant('service.errors.mqttStreamUnreadable'));
 
           reader = response.body.getReader();
           const decoder = new TextDecoder();
@@ -76,13 +78,13 @@ export class MqttRequestService {
               } else if (frame.type === 'end') {
                 ended = true;
               } else {
-                throw new Error('Ungültige MQTT-Streaming-Antwort.');
+                throw new Error(this.translate.instant('service.errors.mqttStreamInvalid'));
               }
               subscriber.next(frame);
               if (subscriber.closed) return;
             }
-            if (buffer.length > 2 * 1024 * 1024) throw new Error('Eine MQTT-Streamnachricht ist zu groß.');
-            if (done && !ended) throw new Error('Der MQTT-Stream wurde unerwartet beendet.');
+            if (buffer.length > 2 * 1024 * 1024) throw new Error(this.translate.instant('service.errors.mqttMessageTooLarge'));
+            if (done && !ended) throw new Error(this.translate.instant('service.errors.mqttStreamEnded'));
           }
           if (!subscriber.closed) subscriber.complete();
         } catch (error) {

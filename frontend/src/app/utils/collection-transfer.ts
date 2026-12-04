@@ -2,6 +2,7 @@ import {Collection} from 'types/Collection';
 import {Folder} from 'types/Folder';
 import {IKeyValue} from 'types/KeyValue';
 import {KafkaRequestConfig, MqttRequestConfig, Request, RequestMethodes, RequestType, RequestTypes} from 'types/Request';
+import {ImportError, ImportParams, ImportWarning, ImportWarningKey, importWarningMessage} from './import-diagnostics';
 
 export interface TransferRequest {
   name: string;
@@ -23,7 +24,12 @@ export interface ParsedCollection {
   name: string;
   items: TransferItem[];
   warnings: string[];
+  warningDetails?: ImportWarning[];
   sourceFormat?: 'yaata';
+}
+
+export interface ParsedCollectionWithDiagnostics extends ParsedCollection {
+  warningDetails: ImportWarning[];
 }
 
 const POSTMAN_SCHEMA = 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json';
@@ -35,10 +41,10 @@ function valueAsString(value: unknown): string {
   return typeof value === 'string' ? value : String(value);
 }
 
-function normalizedMethod(value: unknown, name: string, warnings: string[]): string {
+function normalizedMethod(value: unknown, name: string, warnings: ImportWarning[]): string {
   const method = valueAsString(value || 'GET').toUpperCase();
   if ((RequestMethodes as readonly string[]).includes(method)) return method;
-  appendWarnings(warnings, [`HTTP-Methode „${method}“ für „${name}“ wird nicht unterstützt und wurde zu GET geändert.`]);
+  appendWarning(warnings, 'import.warnings.unsupportedMethod', {method, name});
   return 'GET';
 }
 
@@ -68,10 +74,14 @@ function splitUrl(rawUrl: string): {url: string; query: IKeyValue[]} {
   };
 }
 
-function appendWarnings(target: string[], warnings: string[]): void {
-  for (const warning of warnings) {
-    if (!target.includes(warning)) target.push(warning);
-  }
+function appendWarning(target: ImportWarning[], key: ImportWarningKey, params: ImportParams = {}): void {
+  const warning = {key, params};
+  const message = importWarningMessage(warning);
+  if (!target.some(existing => importWarningMessage(existing) === message)) target.push(warning);
+}
+
+function warningResults(warningDetails: ImportWarning[]): Pick<ParsedCollectionWithDiagnostics, 'warnings' | 'warningDetails'> {
+  return {warnings: warningDetails.map(importWarningMessage), warningDetails};
 }
 
 function encodeBasicAuth(username: string, password: string): string {
@@ -85,7 +95,7 @@ function effectiveAuth(auth: unknown, inheritedAuth: unknown): unknown {
   return valueAsString((auth as Record<string, unknown>)['type']).toLowerCase() === 'inherit' ? inheritedAuth : auth;
 }
 
-function authHeader(auth: unknown, warnings: string[]): IKeyValue | undefined {
+function authHeader(auth: unknown, warnings: ImportWarning[]): IKeyValue | undefined {
   if (!auth || typeof auth !== 'object') return undefined;
   const value = auth as Record<string, unknown>;
   const type = valueAsString(value['type']).toLowerCase();
@@ -110,13 +120,13 @@ function authHeader(auth: unknown, warnings: string[]): IKeyValue | undefined {
       try {
         return {key: 'Authorization', value: encodeBasicAuth(username, password), disabled: false};
       } catch {
-        appendWarnings(warnings, ['Eine Basic-Authentifizierung konnte nicht konvertiert werden.']);
+        appendWarning(warnings, 'import.warnings.basicAuthConversionFailed');
         return undefined;
       }
     }
   }
 
-  appendWarnings(warnings, [`Authentifizierung vom Typ „${type}“ wurde nicht übernommen.`]);
+  appendWarning(warnings, 'import.warnings.authUnsupported', {type});
   return undefined;
 }
 
@@ -124,7 +134,7 @@ function postmanRequest(
   name: string,
   request: Record<string, unknown>,
   inheritedAuth: unknown,
-  warnings: string[]
+  warnings: ImportWarning[]
 ): TransferRequest {
   const urlValue = request['url'];
   const urlObject = urlValue && typeof urlValue === 'object' ? urlValue as Record<string, unknown> : undefined;
@@ -158,9 +168,9 @@ function postmanRequest(
         headers.push({key: 'Content-Type', value: 'application/x-www-form-urlencoded', disabled: false});
       }
     } else if (bodyObject['mode'] === 'formdata') {
-      appendWarnings(warnings, [`Multipart-Body für „${name}“ wurde nicht übernommen (Datei-Uploads werden nicht unterstützt).`]);
+      appendWarning(warnings, 'import.warnings.multipartUnsupported', {name});
     } else if (bodyObject['mode']) {
-      appendWarnings(warnings, [`Body-Modus „${valueAsString(bodyObject['mode'])}“ für „${name}“ wurde nicht übernommen.`]);
+      appendWarning(warnings, 'import.warnings.bodyModeUnsupported', {mode: valueAsString(bodyObject['mode']), name});
     }
   }
 
@@ -174,7 +184,7 @@ function postmanRequest(
   };
 }
 
-function parsePostmanItem(item: unknown, inheritedAuth: unknown, warnings: string[]): TransferItem | undefined {
+function parsePostmanItem(item: unknown, inheritedAuth: unknown, warnings: ImportWarning[]): TransferItem | undefined {
   if (!item || typeof item !== 'object') return undefined;
   const value = item as Record<string, unknown>;
   const name = valueAsString(value['name'] || 'Unbenannt');
@@ -190,25 +200,25 @@ function parsePostmanItem(item: unknown, inheritedAuth: unknown, warnings: strin
   return {type: 'request', name, request: postmanRequest(name, value['request'] as Record<string, unknown>, auth, warnings)};
 }
 
-function parsePostman(value: Record<string, unknown>): ParsedCollection {
-  if (!Array.isArray(value['item'])) throw new Error('Das Postman-Exportformat enthält keine Requests oder Ordner.');
+function parsePostman(value: Record<string, unknown>): ParsedCollectionWithDiagnostics {
+  if (!Array.isArray(value['item'])) throw new ImportError('import.errors.postmanItemsMissing');
   const info = value['info'] && typeof value['info'] === 'object' ? value['info'] as Record<string, unknown> : {};
   const schema = valueAsString(info['schema']);
   if (schema && !/collection\/v2\.[01]\.0\/collection\.json$/.test(schema)) {
-    throw new Error('Unterstützt werden Postman-Collections im Format v2.0 oder v2.1.');
+    throw new ImportError('import.errors.postmanVersionUnsupported');
   }
 
-  const warnings: string[] = [];
+  const warnings: ImportWarning[] = [];
   const items = value['item']
     .map(item => parsePostmanItem(item, value['auth'], warnings))
     .filter((item): item is TransferItem => !!item);
   if (Array.isArray(value['variable']) && value['variable'].length) {
-    appendWarnings(warnings, ['Collection-Variablen werden nicht importiert; vorhandene {{Variablen}} bleiben im Request-Text.']);
+    appendWarning(warnings, 'import.warnings.collectionVariables', {variables: '{{Variablen}}'});
   }
-  return {name: valueAsString(info['name'] || 'Postman Import'), items, warnings};
+  return {name: valueAsString(info['name'] || 'Postman Import'), items, ...warningResults(warnings)};
 }
 
-function insomniaRequest(resource: Record<string, unknown>, warnings: string[]): TransferRequest {
+function insomniaRequest(resource: Record<string, unknown>, warnings: ImportWarning[]): TransferRequest {
   const name = valueAsString(resource['name'] || 'Unbenannt');
   const parsedUrl = splitUrl(valueAsString(resource['url']));
   const query = keyValueEntries(resource['parameters'], 'name');
@@ -223,7 +233,7 @@ function insomniaRequest(resource: Record<string, unknown>, warnings: string[]):
     const bodyValue = resource['body'] as Record<string, unknown>;
     const mimeType = valueAsString(bodyValue['mimeType']).toLowerCase();
     if (mimeType.includes('multipart/form-data')) {
-      appendWarnings(warnings, [`Multipart-Body für „${name}“ wurde nicht übernommen (Datei-Uploads werden nicht unterstützt).`]);
+      appendWarning(warnings, 'import.warnings.multipartUnsupported', {name});
     } else if (Array.isArray(bodyValue['params']) && mimeType.includes('application/x-www-form-urlencoded')) {
       body = new URLSearchParams(keyValueEntries(bodyValue['params'], 'name')
         .filter(entry => !entry.disabled)
@@ -249,15 +259,15 @@ function insomniaRequest(resource: Record<string, unknown>, warnings: string[]):
   };
 }
 
-function parseInsomnia(value: Record<string, unknown>): ParsedCollection {
+function parseInsomnia(value: Record<string, unknown>): ParsedCollectionWithDiagnostics {
   if (value['__export_format'] !== 4 || !Array.isArray(value['resources'])) {
-    throw new Error('Unterstützt werden Insomnia-Exporte im Format v4 (JSON).');
+    throw new ImportError('import.errors.insomniaVersionUnsupported');
   }
 
   const resources = value['resources'].filter((resource): resource is Record<string, unknown> => !!resource && typeof resource === 'object');
-  const warnings: string[] = [];
+  const warnings: ImportWarning[] = [];
   if (resources.some(resource => resource['_type'] === 'environment')) {
-    appendWarnings(warnings, ['Insomnia-Umgebungen und nicht unterstützte Ressourcen werden nicht importiert.']);
+    appendWarning(warnings, 'import.warnings.insomniaResourcesUnsupported');
   }
   const workspaces = resources.filter(resource => resource['_type'] === 'workspace');
   const childResources = new Map<string, Record<string, unknown>[]>();
@@ -288,7 +298,7 @@ function parseInsomnia(value: Record<string, unknown>): ParsedCollection {
 
   if (workspaces.length === 1) {
     const workspace = workspaces[0];
-    return {name: valueAsString(workspace['name'] || 'Insomnia Import'), items: buildChildren(valueAsString(workspace['_id'])), warnings};
+    return {name: valueAsString(workspace['name'] || 'Insomnia Import'), items: buildChildren(valueAsString(workspace['_id'])), ...warningResults(warnings)};
   }
   if (workspaces.length > 1) {
     return {
@@ -298,7 +308,7 @@ function parseInsomnia(value: Record<string, unknown>): ParsedCollection {
         name: valueAsString(workspace['name'] || 'Workspace'),
         items: buildChildren(valueAsString(workspace['_id'])),
       })),
-      warnings,
+      ...warningResults(warnings),
     };
   }
 
@@ -315,7 +325,7 @@ function parseInsomnia(value: Record<string, unknown>): ParsedCollection {
       rootItems.push({type: 'request', name: request.name, request});
     }
   }
-  return {name: 'Insomnia Import', items: rootItems, warnings};
+  return {name: 'Insomnia Import', items: rootItems, ...warningResults(warnings)};
 }
 
 function tokenizeCommand(input: string): string[] {
@@ -365,14 +375,14 @@ function tokenizeCommand(input: string): string[] {
       started = true;
     }
   }
-  if (quote) throw new Error('Der cURL-Befehl enthält ein nicht geschlossenes Anführungszeichen.');
+  if (quote) throw new ImportError('import.errors.curlUnclosedQuote');
   if (started) tokens.push(token);
   return tokens;
 }
 
-function parseCurl(input: string): ParsedCollection {
+function parseCurl(input: string): ParsedCollectionWithDiagnostics {
   const tokens = tokenizeCommand(input.trim());
-  if (tokens[0]?.toLowerCase() !== 'curl') throw new Error('Bitte füge einen vollständigen cURL-Befehl ein.');
+  if (tokens[0]?.toLowerCase() !== 'curl') throw new ImportError('import.errors.curlCommandRequired');
 
   let method = '';
   let url = '';
@@ -380,11 +390,11 @@ function parseCurl(input: string): ParsedCollection {
   let hasData = false;
   let moveDataToQuery = false;
   const headers: IKeyValue[] = [];
-  const warnings: string[] = [];
+  const warnings: ImportWarning[] = [];
   const appendData = (value: string) => {
     hasData = true;
     if (value.startsWith('@')) {
-      appendWarnings(warnings, ['cURL-Dateireferenzen im Request-Body werden aus Sicherheitsgründen nicht geladen.']);
+      appendWarning(warnings, 'import.warnings.curlFileReferenceUnsupported');
       return;
     }
     body = body === null ? value : `${body}&${value}`;
@@ -419,11 +429,11 @@ function parseCurl(input: string): ParsedCollection {
       try {
         headers.push({key: 'Authorization', value: encodeBasicAuth(username, password), disabled: false});
       } catch {
-        appendWarnings(warnings, ['cURL-Basic-Authentifizierung konnte nicht konvertiert werden.']);
+        appendWarning(warnings, 'import.warnings.curlBasicAuthConversionFailed');
       }
     } else if (token === '-F' || token === '--form' || token.startsWith('--form=')) {
       hasData = true;
-      appendWarnings(warnings, ['cURL-Multipart/Form-Data-Dateien werden nicht übernommen.']);
+      appendWarning(warnings, 'import.warnings.curlMultipartUnsupported');
       if (token === '-F' || token === '--form') next();
     } else if (token.startsWith('http://') || token.startsWith('https://')) {
       url = token;
@@ -432,8 +442,8 @@ function parseCurl(input: string): ParsedCollection {
       else method = 'HEAD';
     }
   }
-  if (!url) throw new Error('Im cURL-Befehl wurde keine HTTP-URL gefunden.');
-  if (!/^https?:\/\//i.test(url)) throw new Error('Es werden nur HTTP- und HTTPS-cURL-URLs unterstützt.');
+  if (!url) throw new ImportError('import.errors.curlUrlMissing');
+  if (!/^https?:\/\//i.test(url)) throw new ImportError('import.errors.curlUrlUnsupported');
   const parsedUrl = splitUrl(url);
   const queryParams = [...parsedUrl.query];
   let parsedBody = body as string | null;
@@ -458,51 +468,53 @@ function parseCurl(input: string): ParsedCollection {
     query_params: queryParams,
     body: parsedBody,
   };
-  return {name: 'cURL Import', items: [{type: 'request', name: request.name, request}], warnings};
+  return {name: 'cURL Import', items: [{type: 'request', name: request.name, request}], ...warningResults(warnings)};
 }
 
-export function parseCollectionImportJson(jsonText: string): ParsedCollection {
+export function parseCollectionImportJson(jsonText: string): ParsedCollectionWithDiagnostics {
   let value: unknown;
   try {
     value = JSON.parse(jsonText);
   } catch {
-    throw new Error('Die ausgewählte Datei enthält kein gültiges JSON.');
+    throw new ImportError('import.errors.invalidJson');
   }
-  if (!value || typeof value !== 'object') throw new Error('Das Importformat wird nicht erkannt.');
+  if (!value || typeof value !== 'object') throw new ImportError('import.errors.unrecognizedFormat');
   const resource = value as Record<string, unknown>;
   if (resource['format'] === YAATA_COLLECTION_FORMAT) return parseYaataCollection(resource);
   if (Array.isArray(resource['resources']) || resource['__export_format'] !== undefined) return parseInsomnia(resource);
   if (resource['info'] && Array.isArray(resource['item'])) return parsePostman(resource);
-  throw new Error('Unterstützt werden YAATA-Collections v1, Postman-Collections v2.0/v2.1 und Insomnia-Exporte v4.');
+  throw new ImportError('import.errors.unsupportedFormat');
 }
 
-function parseYaataCollection(resource: Record<string, unknown>): ParsedCollection {
+function parseYaataCollection(resource: Record<string, unknown>): ParsedCollectionWithDiagnostics {
   if (resource['version'] !== YAATA_COLLECTION_VERSION) {
-    throw new Error(`Die YAATA-Collection-Version „${valueAsString(resource['version']) || 'unbekannt'}“ wird nicht unterstützt.`);
+    const version = valueAsString(resource['version']);
+    throw version ? new ImportError('import.errors.yaataVersionUnsupported', {version}) : new ImportError('import.errors.yaataVersionMissing');
   }
   const collection = resource['collection'];
   if (!collection || typeof collection !== 'object' || Array.isArray(collection)) {
-    throw new Error('Die YAATA-Collection ist ungültig: Das Feld „collection“ fehlt.');
+    throw new ImportError('import.errors.yaataCollectionMissing');
   }
   const data = collection as Record<string, unknown>;
   if (typeof data['name'] !== 'string' || !Array.isArray(data['folders'])) {
-    throw new Error('Die YAATA-Collection ist ungültig: Name oder Ordnerliste fehlen.');
+    throw new ImportError('import.errors.yaataCollectionFieldsInvalid');
   }
   return {
     name: data['name'],
     items: data['folders'].map(parseYaataFolder),
     warnings: [],
+    warningDetails: [],
     sourceFormat: 'yaata',
   };
 }
 
 function parseYaataFolder(value: unknown): TransferItem {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('Die YAATA-Collection enthält einen ungültigen Ordner.');
+    throw new ImportError('import.errors.yaataFolderInvalid');
   }
   const folder = value as Record<string, unknown>;
   if (typeof folder['name'] !== 'string' || !Array.isArray(folder['folders']) || !Array.isArray(folder['requests'])) {
-    throw new Error('Die YAATA-Collection enthält einen Ordner ohne Name, Ordnerliste oder Anfrageliste.');
+    throw new ImportError('import.errors.yaataFolderFieldsInvalid');
   }
   return {
     type: 'folder',
@@ -516,7 +528,7 @@ function parseYaataFolder(value: unknown): TransferItem {
 
 function parseYaataRequest(value: unknown): TransferItem {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('Die YAATA-Collection enthält eine ungültige Anfrage.');
+    throw new ImportError('import.errors.yaataRequestInvalid');
   }
   const request = value as Record<string, unknown>;
   const requestType = request['request_type'] ?? 'http';
@@ -528,14 +540,14 @@ function parseYaataRequest(value: unknown): TransferItem {
     || typeof request['url'] !== 'string'
     || !Array.isArray(request['headers'])
     || !Array.isArray(request['query_params'])) {
-    throw new Error('Die YAATA-Collection enthält eine Anfrage mit ungültigen oder fehlenden Feldern.');
+    throw new ImportError('import.errors.yaataRequestFieldsInvalid');
   }
   let kafkaConfig: KafkaRequestConfig | undefined;
   let mqttConfig: MqttRequestConfig | undefined;
   if (requestType === 'kafka') {
     const rawConfig = request['kafka_config'];
     if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
-      throw new Error('Die YAATA-Kafka-Anfrage enthält keine gültige Kafka-Konfiguration.');
+      throw new ImportError('import.errors.yaataKafkaConfigMissing');
     }
     const config = rawConfig as Record<string, unknown>;
     if (typeof config['broker'] !== 'string'
@@ -548,7 +560,7 @@ function parseYaataRequest(value: unknown): TransferItem {
       || !(config['sasl_mechanism'] === undefined || config['sasl_mechanism'] === null || ['PLAIN', 'SCRAM-SHA-256', 'SCRAM-SHA-512'].includes(String(config['sasl_mechanism'])))
       || !(config['sasl_plain_username'] === undefined || config['sasl_plain_username'] === null || typeof config['sasl_plain_username'] === 'string')
       || !(config['sasl_plain_password'] === undefined || config['sasl_plain_password'] === null || typeof config['sasl_plain_password'] === 'string')) {
-      throw new Error('Die YAATA-Kafka-Anfrage enthält ungültige Konfigurationsfelder.');
+      throw new ImportError('import.errors.yaataKafkaConfigInvalid');
     }
     const securityProtocol = String(config['security_protocol'] ?? 'PLAINTEXT');
     const saslMechanism = config['sasl_mechanism'] ?? null;
@@ -557,7 +569,7 @@ function parseYaataRequest(value: unknown): TransferItem {
     const hasSaslSettings = !!(saslMechanism || saslUsername || saslPassword);
     if ((securityProtocol.startsWith('SASL_') && (!saslMechanism || !saslUsername || !saslPassword))
       || (!securityProtocol.startsWith('SASL_') && hasSaslSettings)) {
-      throw new Error('Die YAATA-Kafka-Anfrage enthält unvollständige oder unpassende SASL-Einstellungen.');
+      throw new ImportError('import.errors.yaataKafkaSaslInvalid');
     }
     kafkaConfig = {
       broker: config['broker'],
@@ -575,7 +587,7 @@ function parseYaataRequest(value: unknown): TransferItem {
   if (requestType === 'mqtt') {
     const rawConfig = request['mqtt_config'];
     if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
-      throw new Error('Die YAATA-MQTT-Anfrage enthält keine gültige MQTT-Konfiguration.');
+      throw new ImportError('import.errors.yaataMqttConfigMissing');
     }
     const config = rawConfig as Record<string, unknown>;
     const username = config['username'] ?? null;
@@ -591,13 +603,13 @@ function parseYaataRequest(value: unknown): TransferItem {
       || typeof config['tls'] !== 'boolean'
       || !(username === null || typeof username === 'string')
       || !(password === null || typeof password === 'string')) {
-      throw new Error('Die YAATA-MQTT-Anfrage enthält ungültige Konfigurationsfelder.');
+      throw new ImportError('import.errors.yaataMqttConfigInvalid');
     }
     if (!!username !== !!password
       || (username !== null && !credentialReference.test(username as string))
       || (password !== null && !credentialReference.test(password as string))
       || (!!username && !config['tls'])) {
-      throw new Error('Die YAATA-MQTT-Anfrage enthält ungültige Credentials; erlaubt sind Environment-Referenzen mit TLS.');
+      throw new ImportError('import.errors.yaataMqttCredentialsInvalid');
     }
     mqttConfig = {
       host: config['host'],
@@ -613,14 +625,14 @@ function parseYaataRequest(value: unknown): TransferItem {
   }
   const parseKeyValues = (entries: unknown[]): IKeyValue[] => entries.map(entry => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-      throw new Error('Die YAATA-Collection enthält einen ungültigen Header oder Parameter.');
+      throw new ImportError('import.errors.yaataKeyValueInvalid');
     }
     const item = entry as Record<string, unknown>;
     const itemValue = item['value'];
     if (typeof item['key'] !== 'string'
       || typeof item['disabled'] !== 'boolean'
       || !(itemValue === null || ['string', 'number', 'boolean', 'object'].includes(typeof itemValue))) {
-      throw new Error('Die YAATA-Collection enthält einen Header oder Parameter mit ungültigen Feldern.');
+      throw new ImportError('import.errors.yaataKeyValueFieldsInvalid');
     }
     return {key: item['key'], value: itemValue as IKeyValue['value'], disabled: item['disabled']};
   });
@@ -641,7 +653,7 @@ function parseYaataRequest(value: unknown): TransferItem {
   };
 }
 
-export function parseCurlImport(input: string): ParsedCollection {
+export function parseCurlImport(input: string): ParsedCollectionWithDiagnostics {
   return parseCurl(input);
 }
 

@@ -4,6 +4,7 @@ import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {CurrentRequestStore} from 'stores/current-request.store';
 import {TreeContextMenuService} from 'services/tree-context-menu.service';
 import {getMethodBadgeClass, getMethodShort} from 'utils/method-colors';
+import {I18nPipe} from 'pipes/i18n.pipe';
 import {draggable, dropTargetForElements} from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import {UUID} from 'types/UUID';
 import {getTreeDropPosition} from 'utils/tree-order';
@@ -11,7 +12,7 @@ import {RequestMoveService} from 'services/request-move.service';
 
 @Component({
   selector: 'app-request-item',
-  imports: [],
+  imports: [I18nPipe],
   templateUrl: './request-item.html',
   styleUrl: './request-item.scss',
 })

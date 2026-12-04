@@ -4,6 +4,7 @@ import {CreateFolderPayload, FolderService} from 'services/folder.service';
 import {CreateRequestPayload, RequestService} from 'services/request.service';
 import {UUID} from 'types/UUID';
 import {ParsedCollection, TransferItem} from 'utils/collection-transfer';
+import {injectServiceTranslations} from 'services/service-translations';
 
 export interface CollectionImportResult {
   folders: number;
@@ -25,6 +26,7 @@ export class CollectionImportError extends Error {
 export class CollectionTransferService {
   private readonly folderService = inject(FolderService);
   private readonly requestService = inject(RequestService);
+  private readonly translate = injectServiceTranslations();
 
   async importIntoCollection(
     parsed: ParsedCollection,
@@ -49,7 +51,7 @@ export class CollectionTransferService {
       await this.createItems(parsed.items, destinationFolderId, collectionId, completed);
       return completed;
     } catch (error) {
-      throw new CollectionImportError('Der Import wurde vorzeitig abgebrochen.', completed, error);
+      throw new CollectionImportError(this.translate.instant('service.errors.importAborted'), completed, error);
     }
   }
 
@@ -71,7 +73,7 @@ export class CollectionTransferService {
         continue;
       }
 
-      if (!parentFolderId) throw new Error('Anfragen müssen in einem Ordner liegen.');
+      if (!parentFolderId) throw new Error(this.translate.instant('service.errors.requestNeedsFolder'));
 
       const payload: CreateRequestPayload = {
         name: item.request.name,

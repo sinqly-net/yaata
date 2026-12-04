@@ -8,6 +8,7 @@ import {Tabs} from 'components/tabs/tabs';
 import {TabItem} from 'components/tabs/tab-item/tab-item';
 import {JsonEditor} from 'components/json-editor/json-editor';
 import {getMethodBadgeClass} from 'utils/method-colors';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 export type ResultTab = 'body' | 'headers' | 'snapshot' | 'history';
 export type BodyViewMode = 'pretty' | 'raw' | 'preview';
@@ -21,7 +22,8 @@ export type DetectedResponseType = 'json' | 'xml' | 'html' | 'image' | 'pdf' | '
     JsonPipe,
     Tabs,
     TabItem,
-    JsonEditor
+    JsonEditor,
+    I18nPipe
   ],
   templateUrl: './request-result.html',
   styleUrl: './request-result.scss',

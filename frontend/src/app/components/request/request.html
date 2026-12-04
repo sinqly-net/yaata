@@ -8,7 +8,7 @@
 <div #splitContainer class="flex flex-col h-full min-h-0 w-full overflow-hidden select-none" [class.select-none]="isDragging()">
   <!-- Request Configuration Panel (Top) -->
   <section
-    aria-label="Anfrage Konfiguration"
+    [attr.aria-label]="'request.layout.configuration' | i18n"
     class="min-h-0 flex flex-col overflow-hidden bg-slate-900/60 rounded-xl border border-slate-800/90 shadow-sm p-3.5 transition-[flex-basis,height] duration-75"
     [style.height.%]="splitPercent()"
     [style.flex-basis.%]="splitPercent()">
@@ -18,7 +18,7 @@
   <!-- Resizable Divider / Splitter Line -->
   <div
     role="separator"
-    aria-label="Größe zwischen Anfrage und Antwort anpassen"
+    [attr.aria-label]="'request.layout.resize' | i18n"
     aria-orientation="horizontal"
     [attr.aria-valuenow]="splitPercent()"
     aria-valuemin="15"
@@ -28,7 +28,7 @@
     (touchstart)="startDraggingTouch($event)"
     (dblclick)="resetSplit()"
     (keydown)="handleSplitterKey($event)"
-    title="Ziehen zum Vergrößern/Verkleinern (Doppelklick zum Zurücksetzen)"
+    [title]="'request.layout.resizeHelp' | i18n"
     class="group relative shrink-0 my-1 py-1.5 flex items-center justify-center cursor-row-resize select-none touch-none rounded transition-colors focus:outline-none focus:ring-1 focus:ring-cyan-500/50">
     <!-- Visual divider line -->
     <div
@@ -54,7 +54,7 @@
 
   <!-- Request Result Panel (Bottom) -->
   <section
-    aria-label="Antwort und Ergebnis"
+    [attr.aria-label]="'request.layout.result' | i18n"
     class="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-900/60 rounded-xl border border-slate-800/90 shadow-sm p-3.5">
     <app-request-result class="h-full flex flex-col min-h-0"></app-request-result>
   </section>

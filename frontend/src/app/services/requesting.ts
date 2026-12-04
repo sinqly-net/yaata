@@ -7,6 +7,7 @@ import {RequestHistory} from 'types/RequestHistory';
 import {UUID} from 'types/UUID';
 import {EnvironmentSelectionService} from 'services/environment-selection.service';
 import {readCookie} from 'interceptor/auth.interceptor';
+import {injectServiceTranslations} from 'services/service-translations';
 
 export type ExecutionFrame =
   | {type: 'start'; status_code: number; headers: Record<string, string>}
@@ -19,6 +20,7 @@ export type ExecutionFrame =
 export class Requesting {
   private http = inject(HttpClient);
   private environmentSelection = inject(EnvironmentSelectionService);
+  private readonly translate = injectServiceTranslations();
   private backendUrl = environment.backend_url;
 
   execute(request: Request): Observable<RequestHistory> {
@@ -66,9 +68,9 @@ export class Requesting {
           });
           if (!response.ok) {
             if (response.status === 401) window.location.href = `${this.backendUrl}/auth/login`;
-            throw new Error(`Anfrage fehlgeschlagen (HTTP ${response.status}).`);
+            throw new Error(this.translate.instant('service.errors.requestFailed', {status: response.status}));
           }
-          if (!response.body) throw new Error('Die Antwort enthält keinen lesbaren Stream.');
+          if (!response.body) throw new Error(this.translate.instant('service.errors.streamUnreadable'));
           reader = response.body.getReader();
           const decoder = new TextDecoder();
           let buffer = '';
@@ -83,7 +85,7 @@ export class Requesting {
               buffer = buffer.slice(newline + 1);
               if (!line.trim()) continue;
               const frame = JSON.parse(line) as ExecutionFrame;
-              if (finished) throw new Error('Ungültiger Stream nach dem Ende.');
+              if (finished) throw new Error(this.translate.instant('service.errors.streamAfterEnd'));
               if (frame.type === 'start' && !started && typeof frame.status_code === 'number' && frame.headers && typeof frame.headers === 'object') {
                 started = true;
               } else if (frame.type === 'chunk' && started && typeof frame.data === 'string') {
@@ -91,12 +93,12 @@ export class Requesting {
               } else if ((frame.type === 'end' && started) || (frame.type === 'result' && !started && frame.result) || (frame.type === 'error' && typeof frame.message === 'string')) {
                 finished = true;
               } else {
-                throw new Error('Ungültige Streaming-Antwort.');
+                throw new Error(this.translate.instant('service.errors.streamInvalid'));
               }
               subscriber.next(frame);
               if (subscriber.closed) return;
             }
-            if (done && !finished) throw new Error('Die Antwort wurde unvollständig übertragen.');
+            if (done && !finished) throw new Error(this.translate.instant('service.errors.streamIncomplete'));
           }
           if (!subscriber.closed) subscriber.complete();
         } catch (error) {

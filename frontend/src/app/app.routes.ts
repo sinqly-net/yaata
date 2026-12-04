@@ -1,6 +1,5 @@
 import {Routes} from '@angular/router';
 import {Workspace} from 'components/workspace/workspace';
-import {Collection} from 'components/collection/collection';
 
 export const routes: Routes = [
   {
@@ -18,7 +17,7 @@ export const routes: Routes = [
             children: [
               {
                 path: ':collection_id',
-                component: Collection,
+                loadComponent: () => import('components/collection/collection').then(module => module.Collection),
               }
             ]
           }

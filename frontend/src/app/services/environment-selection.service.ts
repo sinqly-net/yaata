@@ -3,6 +3,7 @@ import {CollectionEnvironment} from 'types/CollectionEnvironment';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {CollectionService} from 'services/collection.service';
 import {UUID} from 'types/UUID';
+import {injectServiceTranslations} from 'services/service-translations';
 
 const STORAGE_PREFIX = 'yaata_collection_environment_';
 
@@ -10,6 +11,7 @@ const STORAGE_PREFIX = 'yaata_collection_environment_';
 export class EnvironmentSelectionService {
   private readonly globalSelectionStore = inject(GlobalSelectionStore);
   private readonly collectionService = inject(CollectionService);
+  private readonly translate = injectServiceTranslations();
   private readonly selectedCollectionId = signal<UUID | null>(null);
   private readonly selectedId = signal<UUID | null>(null);
   private readonly requestVersion = signal(0);
@@ -58,7 +60,7 @@ export class EnvironmentSelectionService {
       },
       error: () => {
         if (this.requestVersion() !== requestVersion || this.selectedCollectionId() !== collectionId) return;
-        this.errorMessage.set('Environments konnten nicht geladen werden.');
+        this.errorMessage.set(this.translate.instant('service.errors.environmentsLoadFailed'));
         this.isLoading.set(false);
       },
     });

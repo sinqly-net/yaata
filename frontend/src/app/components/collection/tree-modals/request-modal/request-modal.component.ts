@@ -4,10 +4,11 @@ import {RequestService} from 'services/request.service';
 import {UUID} from 'types/UUID';
 import {KafkaRequestConfig, MqttRequestConfig, Request, RequestMethode, RequestType} from 'types/Request';
 import {MethodSelectComponent} from 'components/method-select/method-select.component';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 @Component({
   selector: 'app-request-modal',
-  imports: [FormsModule, MethodSelectComponent],
+  imports: [FormsModule, MethodSelectComponent, I18nPipe],
   templateUrl: './request-modal.component.html',
   styleUrl: './request-modal.component.scss',
 })
@@ -34,6 +35,7 @@ export class RequestModalComponent {
 
   isLoading = signal<boolean>(false);
   errorMessage = signal<string | null>(null);
+  errorKey = signal<string | null>(null);
 
   saved = output<Request>();
 
@@ -54,6 +56,7 @@ export class RequestModalComponent {
     this.folderId.set(folderId);
     this.availableFolders.set(folders);
     this.errorMessage.set(null);
+    this.errorKey.set(null);
     this.isLoading.set(false);
     this.isOpen.set(true);
   }
@@ -68,6 +71,7 @@ export class RequestModalComponent {
     this.folderId.set(null);
     this.availableFolders.set([]);
     this.errorMessage.set(null);
+    this.errorKey.set(null);
     this.isLoading.set(false);
     this.isOpen.set(true);
   }
@@ -75,13 +79,16 @@ export class RequestModalComponent {
   close() {
     this.isOpen.set(false);
     this.errorMessage.set(null);
+    this.errorKey.set(null);
     this.isLoading.set(false);
   }
 
   onSubmit() {
     const trimmedName = this.name().trim();
+    this.errorMessage.set(null);
+    this.errorKey.set(null);
     if (!trimmedName) {
-      this.errorMessage.set('Bitte gib einen Namen für die Anfrage ein.');
+      this.errorKey.set('collection.request.nameRequired');
       return;
     }
 
@@ -91,7 +98,7 @@ export class RequestModalComponent {
     if (this.mode() === 'create') {
       const targetFolder = this.folderId();
       if (!targetFolder) {
-        this.errorMessage.set('Bitte wähle einen Zielordner aus.');
+        this.errorKey.set('collection.common.selectTargetFolder');
         this.isLoading.set(false);
         return;
       }
@@ -112,7 +119,8 @@ export class RequestModalComponent {
         },
         error: (err) => {
           this.isLoading.set(false);
-          this.errorMessage.set(err?.error?.detail || 'Fehler beim Erstellen der Anfrage');
+          if (err?.error?.detail) this.errorMessage.set(err.error.detail);
+          else this.errorKey.set('collection.request.createError');
         }
       });
     } else {
@@ -129,7 +137,8 @@ export class RequestModalComponent {
         },
         error: (err) => {
           this.isLoading.set(false);
-          this.errorMessage.set(err?.error?.detail || 'Fehler beim Umbenennen der Anfrage');
+          if (err?.error?.detail) this.errorMessage.set(err.error.detail);
+          else this.errorKey.set('collection.request.renameError');
         }
       });
     }

@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {VariablePickerComponent} from 'components/variable-picker/variable-picker.component';
+import {I18nPipe} from 'pipes/i18n.pipe';
 import {
   parseValueToSegments,
   segmentsToValue,
@@ -21,13 +22,14 @@ import {
   imports: [
     FormsModule,
     VariablePickerComponent,
+    I18nPipe,
   ],
   templateUrl: './variable-input.component.html',
   styleUrl: './variable-input.component.scss',
 })
 export class VariableInputComponent {
   value = model<any>('');
-  placeholder = input<string>('Wert oder ${request.field}');
+  placeholder = input<string | undefined>(undefined);
   disabled = input<boolean>(false);
   inputClass = input<string>('');
   containerClass = input<string>('');

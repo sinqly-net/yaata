@@ -9,8 +9,8 @@
             &#36;&#123;&#125;
           </div>
           <div>
-            <h3 class="text-sm font-semibold text-white">{{ showRequestVariables() ? 'Variable einfügen' : 'Environment-Variable auswählen' }}</h3>
-            <p class="text-xs text-slate-400">{{ showRequestVariables() ? 'Werte dynamisch aus vorherigen Anfragen verketten' : 'Wähle einen Schlüssel aus dem aktiven Collection-Environment' }}</p>
+            <h3 class="text-sm font-semibold text-white">{{ (showRequestVariables() ? 'request.variablePicker.title' : 'request.variablePicker.environmentTitle') | i18n }}</h3>
+            <p class="text-xs text-slate-400">{{ (showRequestVariables() ? 'request.variablePicker.description' : 'request.variablePicker.environmentDescription') | i18n }}</p>
           </div>
         </div>
         <button
@@ -37,7 +37,7 @@
                 [class.text-white]="!selectedRequest()"
                 [class.bg-slate-800]="selectedRequest()"
                 [class.text-slate-400]="selectedRequest()">1</span>
-          <span>1. Anfrage wählen</span>
+          <span>{{ 'request.variablePicker.chooseRequest' | i18n }}</span>
         </button>
 
         <span class="text-slate-600">/</span>
@@ -50,7 +50,7 @@
                 [class.text-white]="selectedRequest()"
                 [class.bg-slate-800]="!selectedRequest()"
                 [class.text-slate-500]="!selectedRequest()">2</span>
-          <span>2. Feld aus neuester Historie</span>
+          <span>{{ 'request.variablePicker.chooseField' | i18n }}</span>
         </div>
       </div>
       }
@@ -65,11 +65,11 @@
               <section class="space-y-2 rounded-lg border border-sky-800/50 bg-sky-950/20 p-3">
               <div class="flex items-center justify-between gap-2">
                 <div class="min-w-0">
-                  <div class="text-xs font-semibold text-sky-200">Collection-Environment</div>
+                  <div class="text-xs font-semibold text-sky-200">{{ 'request.variablePicker.environment' | i18n }}</div>
                   @if (activeEnvironment(); as environment) {
                     <div class="truncate text-[11px] text-slate-400">{{ environment.name }}</div>
                   } @else {
-                    <div class="text-[11px] text-slate-500">Kein Environment ausgewählt</div>
+                    <div class="text-[11px] text-slate-500">{{ 'request.variablePicker.noEnvironment' | i18n }}</div>
                   }
                 </div>
                 @if (activeEnvironment()?.variables && filteredEnvironmentVariables().length > 4) {
@@ -77,8 +77,8 @@
                     type="text"
                     [ngModel]="environmentSearch()"
                     (ngModelChange)="environmentSearch.set($event)"
-                    placeholder="Schlüssel suchen"
-                    aria-label="Environment-Variable suchen"
+                    [placeholder]="'request.variablePicker.searchKey' | i18n"
+                    [attr.aria-label]="'request.variablePicker.searchEnvironment' | i18n"
                     class="w-36 rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none">
                 }
               </div>
@@ -93,12 +93,12 @@
                       {{ variable.key }}
                     </button>
                   } @empty {
-                    <span class="text-[11px] text-slate-500">Keine Variablen in „{{ environment.name }}“.</span>
+                    <span class="text-[11px] text-slate-500">{{ 'request.variablePicker.noVariables' | i18n:{name: environment.name} }}</span>
                   }
                 </div>
-                <p class="text-[10px] text-slate-500">Klick fügt <span class="font-mono text-slate-400">&#36;&#123;env.KEY&#125;</span> ein.</p>
+                <p class="text-[10px] text-slate-500">{{ 'request.variablePicker.insertHelp' | i18n }}</p>
               } @else {
-                <p class="text-[11px] text-slate-500">Wähle ein Environment in der Collection-Leiste aus.</p>
+                <p class="text-[11px] text-slate-500">{{ 'request.variablePicker.chooseEnvironment' | i18n }}</p>
               }
               </section>
             }
@@ -109,7 +109,7 @@
                 type="text"
                 [ngModel]="requestSearch()"
                 (ngModelChange)="requestSearch.set($event)"
-                placeholder="Anfrage suchen (Name, URL, Ordner)..."
+                [placeholder]="'request.variablePicker.searchRequest' | i18n"
                 class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 pl-9 text-xs font-sans text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors">
               <svg class="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
@@ -132,7 +132,7 @@
                         {{ item.request.name }}
                       </div>
                       <div class="text-[11px] text-slate-500 truncate font-mono">
-                        {{ item.folderPath }} &bull; {{ item.request.url || 'Keine URL definiert' }}
+                        {{ item.folderPath }} &bull; {{ item.request.url || ('request.variablePicker.noUrl' | i18n) }}
                       </div>
                     </div>
                   </div>
@@ -142,7 +142,7 @@
                 </button>
               } @empty {
                 <div class="text-center py-8 text-slate-500 text-xs bg-slate-950/40 rounded-lg border border-slate-800/50">
-                  Keine Anfragen gefunden.
+                  {{ 'request.variablePicker.noRequests' | i18n }}
                 </div>
               }
             </div>
@@ -170,7 +170,7 @@
                 type="button"
                 (click)="backToRequests()"
                 class="text-xs text-sky-400 hover:text-sky-300 font-medium px-2 py-1 rounded hover:bg-sky-500/10 transition-colors shrink-0 cursor-pointer">
-                Ändern
+                {{ 'request.variablePicker.change' | i18n }}
               </button>
             </div>
 
@@ -181,13 +181,13 @@
                   <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                   <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
-                <span>Lade neuesten Eintrag aus der Ausführungshistorie...</span>
+                <span>{{ 'request.variablePicker.loadingHistory' | i18n }}</span>
               </div>
             } @else if (latestHistory()) {
               <div class="flex items-center justify-between p-2.5 rounded-lg bg-emerald-950/20 border border-emerald-800/40 text-xs">
                 <div class="flex items-center gap-2">
                   <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                  <span class="text-emerald-300 font-medium">Neueste Ausführung:</span>
+                  <span class="text-emerald-300 font-medium">{{ 'request.variablePicker.latestExecution' | i18n }}</span>
                   <span class="px-1.5 py-0.2 rounded font-mono font-bold text-[11px]"
                         [class.bg-emerald-900/60]="latestHistory()!.ok"
                         [class.text-emerald-200]="latestHistory()!.ok"
@@ -206,10 +206,10 @@
                   <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
-                  <span>Noch keine Historie vorhanden</span>
+                  <span>{{ 'request.variablePicker.noHistory' | i18n }}</span>
                 </div>
                 <p class="text-[11px] text-amber-300/80">
-                  Diese Anfrage wurde noch nicht ausgeführt. Du kannst dennoch ein Feld auswählen oder manuell eingeben:
+                  {{ 'request.variablePicker.noHistoryHelp' | i18n }}
                 </p>
               </div>
             }
@@ -217,9 +217,9 @@
             <!-- Field Search and List -->
             <div class="space-y-2">
               <div class="flex items-center justify-between text-xs text-slate-300 font-medium">
-                <span>Verfügbare Felder (Klick zur Auswahl):</span>
+                <span>{{ 'request.variablePicker.fields' | i18n }}</span>
                 @if (extractedFields().length > 0) {
-                  <span class="text-[11px] text-slate-500">{{ filteredFields().length }} von {{ extractedFields().length }} Feldern</span>
+                  <span class="text-[11px] text-slate-500">{{ 'request.variablePicker.fieldCount' | i18n:{filtered: filteredFields().length, total: extractedFields().length} }}</span>
                 }
               </div>
 
@@ -229,7 +229,7 @@
                     type="text"
                     [ngModel]="fieldSearch()"
                     (ngModelChange)="fieldSearch.set($event)"
-                    placeholder="Feld suchen (z.B. token, user_id, headers)..."
+                    [placeholder]="'request.variablePicker.searchField' | i18n"
                     class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 pl-8 text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors">
                   <svg class="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
@@ -266,7 +266,7 @@
                     </button>
                   } @empty {
                     <div class="text-center py-4 text-slate-500 text-xs">
-                      Kein passendes Feld gefunden.
+                      {{ 'request.variablePicker.noFields' | i18n }}
                     </div>
                   }
                 </div>
@@ -274,7 +274,7 @@
 
               <!-- Common Field Suggestions (always visible / fallback) -->
               <div class="space-y-1.5 pt-2">
-                <span class="text-[11px] text-slate-400 font-medium block">Schnellauswahl gängiger Felder:</span>
+                <span class="text-[11px] text-slate-400 font-medium block">{{ 'request.variablePicker.suggestions' | i18n }}</span>
                 <div class="flex flex-wrap gap-1.5">
                   @for (sugg of ['token', 'access_token', 'user_id', 'id', 'status', 'headers.authorization']; track sugg) {
                     <button
@@ -293,12 +293,12 @@
 
               <!-- Custom Field Input -->
               <div class="space-y-1 pt-2">
-                <label class="text-[11px] text-slate-400 font-medium block">Oder eigenes Feld manuell eingeben:</label>
+                <label class="text-[11px] text-slate-400 font-medium block">{{ 'request.variablePicker.customField' | i18n }}</label>
                 <input
                   type="text"
                   [ngModel]="customFieldInput()"
                   (ngModelChange)="customFieldInput.set($event); selectedField.set('')"
-                  placeholder="z.B. data.user.id oder headers.set-cookie"
+                  [placeholder]="'request.variablePicker.customPlaceholder' | i18n"
                   class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors">
               </div>
 
@@ -312,14 +312,14 @@
       <div class="px-5 py-3.5 border-t border-slate-800 bg-slate-900/90 flex items-center justify-between gap-4 shrink-0">
         <div class="flex items-center gap-2 min-w-0">
           @if (selectedRequest()) {
-            <span class="text-xs text-slate-400 shrink-0">Vorschau:</span>
+            <span class="text-xs text-slate-400 shrink-0">{{ 'request.variablePicker.preview' | i18n }}</span>
             <code class="px-2.5 py-1 rounded bg-slate-950 border border-sky-500/40 text-amber-300 font-mono text-xs font-semibold truncate">
               {{ previewVariable() }}
             </code>
           } @else if (showRequestVariables()) {
-            <span class="text-xs text-slate-500">Wähle zuerst eine Anfrage aus</span>
+            <span class="text-xs text-slate-500">{{ 'request.variablePicker.chooseFirst' | i18n }}</span>
           } @else {
-            <span class="text-xs text-slate-500">Wähle eine Environment-Variable aus</span>
+            <span class="text-xs text-slate-500">{{ 'request.variablePicker.chooseVariable' | i18n }}</span>
           }
         </div>
 
@@ -329,14 +329,14 @@
             type="button"
             (click)="close()"
             class="px-3 py-1.5 rounded-lg border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-medium transition-colors cursor-pointer">
-            Abbrechen
+            {{ 'request.variablePicker.cancel' | i18n }}
           </button>
           <button
             type="button"
             (click)="confirmSelection()"
             [disabled]="!selectedRequest()"
             class="px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors shadow cursor-pointer">
-            Variable einfügen
+            {{ 'request.variablePicker.title' | i18n }}
           </button>
           }
         </div>

@@ -7,6 +7,7 @@ import {WorkspaceShareModal} from 'components/workspace-selection/workspace-shar
 import {CollectionModalComponent} from 'components/workspace/collection/collection-modal/collection-modal.component';
 import {CollectionEnvironmentModalComponent} from 'components/workspace/collection/collection-environment-modal/collection-environment-modal.component';
 import {EnvironmentSelectionService} from 'services/environment-selection.service';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 @Component({
   selector: 'app-collection-selection',
@@ -17,6 +18,7 @@ import {EnvironmentSelectionService} from 'services/environment-selection.servic
     WorkspaceShareModal,
     CollectionModalComponent,
     CollectionEnvironmentModalComponent,
+    I18nPipe,
   ],
   templateUrl: './collection-selection.component.html',
   styleUrl: './collection-selection.component.scss',

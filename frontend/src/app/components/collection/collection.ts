@@ -20,6 +20,7 @@ import {RequestMoveService} from 'services/request-move.service';
 import {exportCollectionAsYaata} from 'utils/collection-transfer';
 import {OpenApiLinkModalComponent} from 'components/collection/openapi-link-modal/openapi-link-modal.component';
 import {orderFolders} from 'utils/tree-order';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 @Component({
   selector: 'app-collection',
@@ -35,7 +36,8 @@ import {orderFolders} from 'utils/tree-order';
     FolderModalComponent,
     ConfirmModalComponent,
     CollectionTransferModalComponent,
-    OpenApiLinkModalComponent
+    OpenApiLinkModalComponent,
+    I18nPipe
   ],
   templateUrl: './collection.html',
   styleUrl: './collection.scss',

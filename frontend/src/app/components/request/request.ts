@@ -15,6 +15,7 @@ import {RequestResult} from 'components/request/request-result/request-result';
 import {WebSocketRequestComponent} from 'components/request/websocket-request/websocket-request.component';
 import {KafkaRequestComponent} from 'components/request/kafka-request/kafka-request.component';
 import {MqttRequestComponent} from 'components/request/mqtt-request/mqtt-request.component';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 const STORAGE_KEY = 'yaata_request_split_percent';
 const DEFAULT_SPLIT_PERCENT = 50;
@@ -29,7 +30,8 @@ const MAX_SPLIT_PERCENT = 85;
     RequestResult,
     WebSocketRequestComponent,
     KafkaRequestComponent,
-    MqttRequestComponent
+    MqttRequestComponent,
+    I18nPipe
   ],
   templateUrl: './request.html',
   styleUrl: './request.scss',

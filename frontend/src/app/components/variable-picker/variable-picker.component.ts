@@ -7,6 +7,7 @@ import {Folder} from 'types/Folder';
 import {RequestHistory} from 'types/RequestHistory';
 import {ExtractedField, extractFieldsFromHistory} from 'utils/variable-parser';
 import {EnvironmentSelectionService} from 'services/environment-selection.service';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 export interface RequestOption {
   request: Request;
@@ -18,6 +19,7 @@ export interface RequestOption {
   selector: 'app-variable-picker',
   imports: [
     FormsModule,
+    I18nPipe,
   ],
   templateUrl: './variable-picker.component.html',
   styleUrl: './variable-picker.component.scss',

@@ -3,10 +3,11 @@ import {Collection} from 'types/Collection';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {Router} from '@angular/router';
 import {Workspace} from 'types/Workspace';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 @Component({
   selector: 'app-collection-item',
-  imports: [],
+  imports: [I18nPipe],
   templateUrl: './collection-item.html',
   styleUrl: './collection-item.scss',
 })

@@ -6,6 +6,8 @@ import {TooltipDirective} from 'directive/tooltip.directive';
 import { signal } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import {LanguageService} from 'services/language.service';
+import {translations} from 'i18n/translations';
 
 describe('WorkspaceSelection', () => {
   let component: WorkspaceSelection;
@@ -49,11 +51,35 @@ describe('WorkspaceSelection', () => {
 
     fixture = TestBed.createComponent(WorkspaceSelection);
     component = fixture.componentInstance;
+    TestBed.inject(LanguageService).setLanguage('de');
     fixture.detectChanges();
   });
 
   it('should create WorkspaceSelection', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('renders the available languages and follows selection changes in both directions', () => {
+    const service = TestBed.inject(LanguageService);
+    const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    expect(Array.from(select.options).map(option => ({code: option.value, label: option.textContent})))
+      .toEqual(service.availableLanguages.map(language => ({code: language.code, label: language.label})));
+    expect(select.value).toBe('de');
+    expect(select.getAttribute('aria-label')).toBe('Sprache auswählen');
+    select.value = 'en';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(service.currentLanguage()).toBe('en');
+    expect(select.getAttribute('aria-label')).toBe('Select language');
+    service.setLanguage('de');
+    fixture.detectChanges();
+    expect(select.value).toBe('de');
+  });
+
+  it('uses the same translation keys in both languages', () => {
+    const keys = (value: object, prefix = ''): string[] => Object.entries(value).flatMap(([key, child]) =>
+      typeof child === 'string' ? [prefix + key] : keys(child, `${prefix}${key}.`));
+    expect(keys(translations.de.workspace).sort()).toEqual(keys(translations.en.workspace).sort());
   });
 
   it('should delegate openCreate to modal', () => {

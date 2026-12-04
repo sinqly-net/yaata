@@ -8,6 +8,9 @@ import {CurrentRequestStore} from 'stores/current-request.store';
 import {KafkaRequestService} from 'services/kafka-request.service';
 import {RequestService} from 'services/request.service';
 import {EnvironmentSelectionService} from 'services/environment-selection.service';
+import {LanguageService} from 'services/language.service';
+import {I18nPipe} from 'pipes/i18n.pipe';
+import {translations} from 'i18n/translations';
 
 describe('KafkaRequestComponent', () => {
   let fixture: ComponentFixture<KafkaRequestComponent>;
@@ -32,11 +35,14 @@ describe('KafkaRequestComponent', () => {
         {provide: KafkaRequestService, useValue: {consume, publish: vi.fn(() => of({topic: 'events', partition: 0, offset: 1}))}},
         {provide: EnvironmentSelectionService, useValue: {selectedEnvironmentId: () => 'environment-1'}},
       ],
-    }).overrideComponent(KafkaRequestComponent, {set: {imports: [FormsModule], schemas: [NO_ERRORS_SCHEMA]}}).compileComponents();
+    }).overrideComponent(KafkaRequestComponent, {set: {imports: [FormsModule, I18nPipe], schemas: [NO_ERRORS_SCHEMA]}}).compileComponents();
+    TestBed.inject(LanguageService).setLanguage('de');
     fixture = TestBed.createComponent(KafkaRequestComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   });
+
+  afterEach(() => TestBed.inject(LanguageService).setLanguage('de'));
 
   it('renders the saved Kafka configuration and live receive controls', () => {
     expect(component.configuration().broker).toBe('localhost:9092');
@@ -96,5 +102,32 @@ describe('KafkaRequestComponent', () => {
       sasl_plain_username: null,
       sasl_plain_password: null,
     });
+  });
+
+  it('updates local validation errors when the language changes', async () => {
+    component.setBroker('');
+    await component.saveConfiguration();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain(translations.de.request.kafka.errors.broker);
+
+    TestBed.inject(LanguageService).setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain(translations.en.request.kafka.errors.broker);
+    expect(fixture.nativeElement.textContent).toContain('Start live reading');
+  });
+
+  it('keeps external errors unchanged even when they resemble translation keys', async () => {
+    await component.startConsuming();
+    frames.next({type: 'error', message: 'request.kafka.errors.broker'});
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toBe('request.kafka.errors.broker');
+  });
+
+  it('interpolates published partition and offset in the selected language', async () => {
+    TestBed.inject(LanguageService).setLanguage('en');
+    component.setAction('publish');
+    await component.publishMessage();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Published: partition 0, offset 1');
   });
 });

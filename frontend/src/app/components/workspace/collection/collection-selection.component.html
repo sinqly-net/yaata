@@ -13,31 +13,31 @@
 
     @if (globalSelectionStore.selectedCollection?.()) {
       <label class="flex min-w-0 items-center">
-        <span class="sr-only">Environment auswählen</span>
+        <span class="sr-only">{{ 'workspace.environment.select' | i18n }}</span>
         <select
           [ngModel]="environmentSelection.selectedEnvironmentId() || ''"
           (ngModelChange)="selectEnvironment($event)"
-          aria-label="Environment auswählen"
+          [attr.aria-label]="'workspace.environment.select' | i18n"
           [disabled]="environmentSelection.isLoading()"
           class="max-w-[150px] rounded-lg border border-slate-600/70 bg-slate-700/70 px-2.5 py-2 text-xs text-slate-200 outline-none transition-colors hover:bg-slate-700 focus:border-sky-500">
-          <option value="">{{ environmentSelection.isLoading() ? 'Wird geladen…' : 'Kein Environment' }}</option>
+          <option value="">{{ (environmentSelection.isLoading() ? 'workspace.environment.loadingShort' : 'workspace.environment.none') | i18n }}</option>
           @for (environment of environmentSelection.environments(); track environment.id) {
             <option [value]="environment.id">{{ environment.name }}</option>
           }
         </select>
       </label>
       @if (environmentSelection.errorMessage()) {
-        <span role="alert" class="text-[10px] text-rose-300">{{ environmentSelection.errorMessage() }}</span>
+        <span role="alert" class="text-[10px] text-rose-300">{{ 'workspace.environment.errors.load' | i18n }}</span>
       }
       <button
         type="button"
         (click)="openEnvironmentManager()"
         class="flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-600/70 bg-slate-700/70 px-2.5 py-2 text-xs text-slate-300 transition-colors hover:bg-slate-700 hover:text-white cursor-pointer"
-        aria-label="Environments verwalten">
+        [attr.aria-label]="'workspace.environment.manage' | i18n">
         <svg class="h-3.5 w-3.5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v8m-4-4h8m7 0a11 11 0 11-22 0 11 11 0 0122 0z" />
         </svg>
-        <span class="font-medium">Umgebungen</span>
+        <span class="font-medium">{{ 'workspace.environment.label' | i18n }}</span>
       </button>
     }
   </div>
@@ -48,23 +48,23 @@
         type="button"
         (click)="openRenameWorkspace()"
         class="flex items-center gap-1.5 rounded-lg border border-slate-600/70 bg-slate-700/70 px-2.5 py-1.5 text-xs text-slate-300 shadow-sm transition-colors hover:bg-slate-700 hover:text-white cursor-pointer"
-        title="Workspace umbenennen"
-        aria-label="Workspace umbenennen">
+        [title]="'workspace.actions.rename' | i18n"
+        [attr.aria-label]="'workspace.actions.rename' | i18n">
         <svg class="h-3.5 w-3.5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
         </svg>
-        <span class="font-medium">Umbenennen</span>
+        <span class="font-medium">{{ 'workspace.actions.renameShort' | i18n }}</span>
       </button>
       <button
         type="button"
         (click)="openShareWorkspace()"
         class="flex items-center gap-1.5 rounded-lg border border-slate-600/70 bg-slate-700/70 px-2.5 py-1.5 text-xs text-slate-300 shadow-sm transition-colors hover:bg-slate-700 hover:text-white cursor-pointer"
-        title="Workspace teilen"
-        aria-label="Workspace teilen">
+        [title]="'workspace.actions.share' | i18n"
+        [attr.aria-label]="'workspace.actions.share' | i18n">
         <svg class="h-3.5 w-3.5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path>
         </svg>
-        <span class="font-medium">Teilen</span>
+        <span class="font-medium">{{ 'workspace.actions.shareShort' | i18n }}</span>
       </button>
     </div>
   }

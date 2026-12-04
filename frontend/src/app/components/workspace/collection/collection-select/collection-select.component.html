@@ -10,12 +10,12 @@
       [attr.aria-controls]="isOpen() ? 'collection-options' : null"
       [attr.aria-activedescendant]="isOpen() ? 'collection-option-' + focusedIndex() : null"
       aria-haspopup="listbox"
-      aria-label="Collection auswählen">
+      [attr.aria-label]="'workspace.collection.select' | i18n">
       <span class="flex min-w-0 items-center gap-2">
         <svg class="h-3.5 w-3.5 shrink-0 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
         </svg>
-        <span class="truncate font-medium tracking-wide">{{ collections().length ? (selectedCollection()?.name || 'Collection auswählen') : 'Keine Collections' }}</span>
+        <span class="truncate font-medium tracking-wide">{{ collections().length ? (selectedCollection()?.name || ('workspace.collection.select' | i18n)) : ('workspace.collection.none' | i18n) }}</span>
         @if (selectedCollection(); as collection) {
           <span class="shrink-0 rounded-full bg-slate-800/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-400">
             {{ collection.folders.length }}
@@ -30,11 +30,11 @@
       type="button"
       (click)="openCreate()"
       [disabled]="!globalSelectionStore.selectedWorkspace?.()"
-      [tooltip]="'Neue Collection erstellen'"
+      [tooltip]="'workspace.collection.create' | i18n"
       tooltipPlacement="right"
       [tooltipAppendToBody]="true"
       class="flex w-8 shrink-0 items-center justify-center rounded-r-lg border border-l-0 border-slate-600/70 bg-slate-700/70 p-2 text-xs text-slate-200 transition-colors hover:bg-slate-700 hover:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50 disabled:cursor-not-allowed disabled:text-slate-400 cursor-pointer"
-      aria-label="Neue Collection erstellen">
+      [attr.aria-label]="'workspace.collection.create' | i18n">
       <svg class="h-3.5 w-3.5 shrink-0 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
       </svg>
@@ -47,7 +47,7 @@
         class="absolute left-0 top-full z-50 mt-1.5 w-full min-w-0 overflow-hidden rounded-lg border border-slate-700/80 bg-slate-900/95 p-1 shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-100"
         (keydown)="onKeydown($event)"
         role="listbox"
-        aria-label="Collections">
+        [attr.aria-label]="'workspace.collection.list' | i18n">
         <div class="max-h-60 space-y-0.5 overflow-y-auto custom-scrollbar">
           @for (collection of collections(); track collection.id; let idx = $index) {
             <button

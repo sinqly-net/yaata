@@ -8,6 +8,9 @@ import {RequestService} from 'services/request.service';
 import {MqttRequestConfig} from 'types/Request';
 import {UUID} from 'types/UUID';
 import {VariableInputComponent} from 'components/variable-input/variable-input.component';
+import {I18nPipe} from 'pipes/i18n.pipe';
+
+class LocalMqttError extends Error {}
 
 type MqttMessage = Extract<MqttSubscribeFrame, {type: 'message'}>;
 type MqttStatus = 'idle' | 'saving' | 'publishing' | 'starting' | 'running' | 'ended' | 'stopped' | 'error';
@@ -20,7 +23,7 @@ const MAX_MESSAGE_TEXT = 2 * 1024 * 1024;
 
 @Component({
   selector: 'app-mqtt-request',
-  imports: [FormsModule, VariableInputComponent],
+  imports: [FormsModule, VariableInputComponent, I18nPipe],
   templateUrl: './mqtt-request.component.html',
 })
 export class MqttRequestComponent implements OnDestroy {
@@ -34,6 +37,7 @@ export class MqttRequestComponent implements OnDestroy {
   messagesTruncated = signal(false);
   status = signal<MqttStatus>('idle');
   errorMessage = signal<string | null>(null);
+  errorIsTranslationKey = signal(false);
   publishResult = signal<MqttPublishResult | null>(null);
   isSaving = signal(false);
 
@@ -110,7 +114,7 @@ export class MqttRequestComponent implements OnDestroy {
       await this.persistConfiguration();
       this.status.set('idle');
     } catch (error) {
-      this.showError(error, 'MQTT-Einstellungen konnten nicht gespeichert werden.');
+      this.showError(error, 'request.mqtt.errors.save');
     }
   }
 
@@ -124,7 +128,7 @@ export class MqttRequestComponent implements OnDestroy {
       this.publishResult.set(result);
       this.status.set('ended');
     } catch (error) {
-      this.showError(error, 'MQTT-Nachricht konnte nicht veröffentlicht werden.');
+      this.showError(error, 'request.mqtt.errors.publish');
     }
   }
 
@@ -142,7 +146,7 @@ export class MqttRequestComponent implements OnDestroy {
       this.subscribeSubscription = this.mqttService.subscribe(requestId, this.environmentSelection.selectedEnvironmentId()).subscribe({
         next: frame => this.handleSubscribeFrame(frame),
         error: error => {
-          this.showError(error, 'MQTT-Abonnement ist fehlgeschlagen.');
+          this.showError(error, 'request.mqtt.errors.stream');
           this.subscribeSubscription = null;
         },
         complete: () => {
@@ -151,7 +155,7 @@ export class MqttRequestComponent implements OnDestroy {
         },
       });
     } catch (error) {
-      this.showError(error, 'MQTT-Abonnement konnte nicht gestartet werden.');
+      this.showError(error, 'request.mqtt.errors.start');
     }
   }
 
@@ -166,18 +170,18 @@ export class MqttRequestComponent implements OnDestroy {
 
   private async persistConfiguration(): Promise<UUID> {
     const requestId = this.requestStore.id();
-    if (!requestId) throw new Error('Bitte speichere die MQTT-Anfrage zuerst.');
+    if (!requestId) throw new LocalMqttError('request.mqtt.errors.request');
     const configuration = this.configuration();
-    if (!configuration.host.trim()) throw new Error('Bitte gib einen MQTT-Broker-Host an.');
-    if (!configuration.topic.trim()) throw new Error('Bitte gib ein MQTT-Topic oder einen Topic-Filter an.');
-    if (!!configuration.username !== !!configuration.password) throw new Error('Benutzername und Passwort müssen beide gesetzt sein.');
+    if (!configuration.host.trim()) throw new LocalMqttError('request.mqtt.errors.host');
+    if (!configuration.topic.trim()) throw new LocalMqttError('request.mqtt.errors.topic');
+    if (!!configuration.username !== !!configuration.password) throw new LocalMqttError('request.mqtt.errors.credentials');
     if (configuration.username && !/^\$\{env\.[A-Za-z_][A-Za-z0-9_]*}$/.test(configuration.username)) {
-      throw new Error('Der MQTT-Benutzername muss eine persönliche Environment-Referenz wie ${env.MQTT_USER} sein.');
+      throw new LocalMqttError('request.mqtt.errors.username');
     }
     if (configuration.password && !/^\$\{env\.[A-Za-z_][A-Za-z0-9_]*}$/.test(configuration.password)) {
-      throw new Error('Das MQTT-Passwort muss eine persönliche Environment-Referenz wie ${env.MQTT_PASSWORD} sein.');
+      throw new LocalMqttError('request.mqtt.errors.password');
     }
-    if (configuration.username && !configuration.tls) throw new Error('Aktiviere TLS, wenn MQTT-Zugangsdaten verwendet werden.');
+    if (configuration.username && !configuration.tls) throw new LocalMqttError('request.mqtt.errors.tls');
 
     this.isSaving.set(true);
     try {
@@ -195,6 +199,7 @@ export class MqttRequestComponent implements OnDestroy {
       return;
     }
     if (frame.type === 'error') {
+      this.errorIsTranslationKey.set(false);
       this.errorMessage.set(frame.message);
       this.status.set('error');
       return;
@@ -221,7 +226,10 @@ export class MqttRequestComponent implements OnDestroy {
 
 
   private showError(error: unknown, fallback: string) {
-    this.errorMessage.set(error instanceof Error ? error.message : fallback);
+    const message = (error as {error?: {detail?: string}; message?: string})?.error?.detail
+      || (error as {message?: string})?.message;
+    this.errorIsTranslationKey.set(error instanceof LocalMqttError || !message);
+    this.errorMessage.set(message || fallback);
     this.status.set('error');
   }
 }

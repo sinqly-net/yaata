@@ -4,6 +4,7 @@ import {Observable} from 'rxjs';
 import {environment} from 'root/environments/environment';
 import {UUID} from 'types/UUID';
 import {readCookie} from 'interceptor/auth.interceptor';
+import {injectServiceTranslations} from 'services/service-translations';
 
 export interface KafkaPublishResult {
   topic: string;
@@ -20,6 +21,7 @@ export type KafkaConsumeFrame =
 @Injectable({providedIn: 'root'})
 export class KafkaRequestService {
   private readonly http = inject(HttpClient);
+  private readonly translate = injectServiceTranslations();
   private readonly backendUrl = environment.backend_url;
 
   publish(requestId: UUID, environmentId: UUID | null): Observable<KafkaPublishResult> {
@@ -46,9 +48,9 @@ export class KafkaRequestService {
           });
           if (!response.ok) {
             if (response.status === 401) window.location.href = `${this.backendUrl}/auth/login`;
-            throw new Error(`Kafka-Lesen fehlgeschlagen (HTTP ${response.status}).`);
+            throw new Error(this.translate.instant('service.errors.kafkaFailed', {status: response.status}));
           }
-          if (!response.body) throw new Error('Die Kafka-Antwort enthält keinen lesbaren Stream.');
+          if (!response.body) throw new Error(this.translate.instant('service.errors.kafkaStreamUnreadable'));
 
           reader = response.body.getReader();
           const decoder = new TextDecoder();
@@ -57,7 +59,7 @@ export class KafkaRequestService {
           while (!subscriber.closed && !ended) {
             const {done, value} = await reader.read();
             buffer += decoder.decode(value, {stream: !done});
-            if (buffer.length > 8 * 1024 * 1024) throw new Error('Eine Kafka-Streamnachricht ist zu groß.');
+            if (buffer.length > 8 * 1024 * 1024) throw new Error(this.translate.instant('service.errors.kafkaMessageTooLarge'));
             let newline: number;
             while ((newline = buffer.indexOf('\n')) !== -1) {
               const line = buffer.slice(0, newline);
@@ -76,12 +78,12 @@ export class KafkaRequestService {
               } else if (frame.type === 'end') {
                 ended = true;
               } else {
-                throw new Error('Ungültige Kafka-Streaming-Antwort.');
+                throw new Error(this.translate.instant('service.errors.kafkaStreamInvalid'));
               }
               subscriber.next(frame);
               if (subscriber.closed) return;
             }
-            if (done && !ended) throw new Error('Der Kafka-Stream wurde unerwartet beendet.');
+            if (done && !ended) throw new Error(this.translate.instant('service.errors.kafkaStreamEnded'));
           }
           if (!subscriber.closed) subscriber.complete();
         } catch (error) {

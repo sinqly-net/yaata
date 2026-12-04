@@ -4,10 +4,11 @@ import {Router} from '@angular/router';
 import {CollectionService} from 'services/collection.service';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {UUID} from 'types/UUID';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 @Component({
   selector: 'app-collection-modal',
-  imports: [FormsModule],
+  imports: [FormsModule, I18nPipe],
   templateUrl: './collection-modal.component.html',
 })
 export class CollectionModalComponent {
@@ -19,12 +20,14 @@ export class CollectionModalComponent {
   readonly isLoading = signal(false);
   readonly nameInput = signal('');
   readonly errorMessage = signal<string | null>(null);
+  readonly errorKey = signal<string | null>(null);
   private workspaceId: UUID | null = null;
 
   openCreate(workspaceId: UUID) {
     this.workspaceId = workspaceId;
     this.nameInput.set('');
     this.errorMessage.set(null);
+    this.errorKey.set(null);
     this.isOpen.set(true);
   }
 
@@ -32,19 +35,22 @@ export class CollectionModalComponent {
     if (this.isLoading()) return;
     this.isOpen.set(false);
     this.errorMessage.set(null);
+    this.errorKey.set(null);
   }
 
   save() {
     if (this.isLoading() || !this.workspaceId) return;
     const name = this.nameInput().trim();
     if (!name) {
-      this.errorMessage.set('Bitte gib einen Namen für die Collection ein.');
+      this.errorMessage.set(null);
+      this.errorKey.set('workspace.collection.errors.nameRequired');
       return;
     }
 
     const workspaceId = this.workspaceId;
     this.isLoading.set(true);
     this.errorMessage.set(null);
+    this.errorKey.set(null);
     this.collectionService.createCollection(workspaceId, name).subscribe({
       next: collection => {
         this.isLoading.set(false);
@@ -56,7 +62,8 @@ export class CollectionModalComponent {
       },
       error: err => {
         this.isLoading.set(false);
-        this.errorMessage.set(err?.error?.detail || 'Fehler beim Erstellen der Collection.');
+        this.errorMessage.set(err?.error?.detail || null);
+        this.errorKey.set(err?.error?.detail ? null : 'workspace.collection.errors.create');
       }
     });
   }

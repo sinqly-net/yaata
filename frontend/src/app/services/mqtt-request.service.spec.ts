@@ -2,6 +2,7 @@ import {TestBed} from '@angular/core/testing';
 import {provideHttpClient} from '@angular/common/http';
 import {MqttRequestService, MqttSubscribeFrame} from './mqtt-request.service';
 import {UUID} from 'types/UUID';
+import {LanguageService} from 'services/language.service';
 
 describe('MqttRequestService', () => {
   let service: MqttRequestService;
@@ -69,5 +70,19 @@ describe('MqttRequestService', () => {
 
     expect(requestSignal?.aborted).toBe(true);
     expect(streamCancelled).toBe(true);
+  });
+
+  it('localizes invalid stream responses after a language change', async () => {
+    const language = TestBed.inject(LanguageService);
+    language.setLanguage('en');
+    try {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"type":"invalid"}\n', {status: 200})));
+      const errors: Error[] = [];
+      service.subscribe('request-id', null).subscribe({error: error => errors.push(error)});
+      await vi.waitFor(() => expect(errors).toHaveLength(1));
+      expect(errors[0].message).toBe('Invalid MQTT streaming response.');
+    } finally {
+      language.setLanguage('de');
+    }
   });
 });

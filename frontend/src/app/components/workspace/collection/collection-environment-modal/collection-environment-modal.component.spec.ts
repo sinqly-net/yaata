@@ -9,6 +9,7 @@ import {VariableInputComponent} from 'components/variable-input/variable-input.c
 import {By} from '@angular/platform-browser';
 import {provideHttpClient} from '@angular/common/http';
 import {provideHttpClientTesting} from '@angular/common/http/testing';
+import {LanguageService} from 'services/language.service';
 
 describe('CollectionEnvironmentModalComponent', () => {
   let fixture: ComponentFixture<CollectionEnvironmentModalComponent>;
@@ -43,6 +44,7 @@ describe('CollectionEnvironmentModalComponent', () => {
 
     fixture = TestBed.createComponent(CollectionEnvironmentModalComponent);
     component = fixture.componentInstance;
+    TestBed.inject(LanguageService).setLanguage('de');
     fixture.detectChanges();
   });
 
@@ -79,6 +81,23 @@ describe('CollectionEnvironmentModalComponent', () => {
 
     expect(component.errorMessage()).toBe('Not authorized');
     expect(component.isOpen()).toBe(true);
+  });
+
+  it('translates validation errors and interpolates variable names after a language change', () => {
+    component.open();
+    component.addEnvironment();
+    component.addVariable(0);
+    component.updateVariable(0, 0, 'key', 'bad key');
+    component.save();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Ungültiger oder doppelter Variablenname: bad key');
+    TestBed.inject(LanguageService).setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Invalid or duplicate variable name: bad key');
+    component.updateVariable(0, 0, 'key', '');
+    component.save();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('(empty)');
   });
 
   it('does not allow saving an empty list when loading environments failed', () => {

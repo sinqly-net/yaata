@@ -3,10 +3,12 @@ import {FormsModule} from '@angular/forms';
 import {firstValueFrom} from 'rxjs';
 import {FolderService, OpenApiSyncReport} from 'services/folder.service';
 import {Folder} from 'types/Folder';
+import {I18nPipe} from 'pipes/i18n.pipe';
+import {ImportError, ImportParams} from 'utils/import-diagnostics';
 
 @Component({
   selector: 'app-openapi-link-modal',
-  imports: [FormsModule],
+  imports: [FormsModule, I18nPipe],
   templateUrl: './openapi-link-modal.component.html',
 })
 export class OpenApiLinkModalComponent {
@@ -15,7 +17,10 @@ export class OpenApiLinkModalComponent {
   readonly url = signal('');
   readonly isLoading = signal(false);
   readonly errorMessage = signal<string | null>(null);
-  readonly statusMessage = signal<string | null>(null);
+  readonly errorKey = signal<string | null>(null);
+  readonly errorParams = signal<ImportParams>({});
+  readonly statusKey = signal<string | null>(null);
+  readonly syncReport = signal<OpenApiSyncReport | null>(null);
   readonly changed = output<void>();
 
   constructor(private readonly folderService: FolderService) {}
@@ -24,7 +29,10 @@ export class OpenApiLinkModalComponent {
     this.folder.set(folder);
     this.url.set(folder.openapi_url ?? '');
     this.errorMessage.set(null);
-    this.statusMessage.set(null);
+    this.errorKey.set(null);
+    this.errorParams.set({});
+    this.statusKey.set(null);
+    this.syncReport.set(null);
     this.isLoading.set(false);
     this.isOpen.set(true);
   }
@@ -55,7 +63,9 @@ export class OpenApiLinkModalComponent {
     const folder = this.folder();
     const url = this.url().trim();
     if (!folder || !this.isValidUrl()) {
-      this.errorMessage.set('Bitte gib eine gültige HTTP- oder HTTPS-URL ohne Zugangsdaten ein.');
+      this.errorMessage.set(null);
+      this.errorKey.set('collection.openapi.invalidUrl');
+      this.statusKey.set(null);
       return;
     }
 
@@ -64,10 +74,10 @@ export class OpenApiLinkModalComponent {
       const updated = await firstValueFrom(this.folderService.linkOpenApi(folder.id, url));
       this.folder.set(updated);
       this.url.set(updated.openapi_url ?? url);
-      this.statusMessage.set('OpenAPI-URL verknüpft. Die vorhandenen Anfragen bleiben erhalten.');
+      this.statusKey.set('collection.openapi.linked');
       this.changed.emit();
     } catch (error) {
-      this.setError(error, 'Die OpenAPI-URL konnte nicht gespeichert werden.');
+      this.setError(error, 'collection.openapi.saveError');
     } finally {
       this.isLoading.set(false);
     }
@@ -81,10 +91,11 @@ export class OpenApiLinkModalComponent {
     this.startAction();
     try {
       const report = await this.folderService.syncOpenApi(folder.id, url);
-      this.statusMessage.set(this.formatReport(report));
+      this.syncReport.set(report);
+      this.statusKey.set('collection.openapi.report');
       this.changed.emit();
     } catch (error) {
-      this.setError(error, 'Die OpenAPI-Spezifikation konnte nicht synchronisiert werden.');
+      this.setError(error, 'collection.openapi.syncError');
     } finally {
       this.isLoading.set(false);
     }
@@ -99,10 +110,10 @@ export class OpenApiLinkModalComponent {
       const updated = await firstValueFrom(this.folderService.unlinkOpenApi(folder.id));
       this.folder.set(updated);
       this.url.set('');
-      this.statusMessage.set('Verknüpfung gelöst. Ordner und Anfragen wurden nicht gelöscht.');
+      this.statusKey.set('collection.openapi.unlinked');
       this.changed.emit();
     } catch (error) {
-      this.setError(error, 'Die OpenAPI-Verknüpfung konnte nicht gelöst werden.');
+      this.setError(error, 'collection.openapi.unlinkError');
     } finally {
       this.isLoading.set(false);
     }
@@ -110,16 +121,22 @@ export class OpenApiLinkModalComponent {
 
   private startAction(): void {
     this.errorMessage.set(null);
-    this.statusMessage.set(null);
+    this.errorKey.set(null);
+    this.errorParams.set({});
+    this.statusKey.set(null);
+    this.syncReport.set(null);
     this.isLoading.set(true);
   }
 
-  private formatReport(report: OpenApiSyncReport): string {
-    return `Synchronisierung abgeschlossen: ${report.created} neu, ${report.updated} aktualisiert, ${report.unchanged} unverändert.`;
-  }
-
   private setError(error: unknown, fallback: string): void {
+    if (error instanceof ImportError) {
+      this.errorKey.set(error.key);
+      this.errorParams.set(error.params);
+      return;
+    }
     const value = error as {error?: {detail?: string}; message?: string};
-    this.errorMessage.set(value?.error?.detail || value?.message || fallback);
+    const detail = value?.error?.detail || value?.message;
+    if (detail) this.errorMessage.set(detail);
+    else this.errorKey.set(fallback);
   }
 }

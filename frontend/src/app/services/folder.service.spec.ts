@@ -3,6 +3,7 @@ import {HttpTestingController, provideHttpClientTesting} from '@angular/common/h
 import {TestBed} from '@angular/core/testing';
 import {UUID} from 'types/UUID';
 import {FolderService} from './folder.service';
+import {LanguageService} from 'services/language.service';
 
 describe('FolderService OpenAPI sync', () => {
   let service: FolderService;
@@ -45,5 +46,19 @@ describe('FolderService OpenAPI sync', () => {
     expect(syncRequests[0].request.body.operations).toMatchObject([
       {method: 'GET', path: '/health', tags: ['Health'], name: 'Check health'},
     ]);
+  });
+
+  it('localizes OpenAPI fetch failures and HTTP status codes', async () => {
+    const language = TestBed.inject(LanguageService);
+    language.setLanguage('en');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(new Response(null, {status: 404}));
+    try {
+      await expect(service.syncOpenApi('folder-1', 'https://example.test/spec')).rejects.toThrow('The OpenAPI file could not be fetched.');
+      await expect(service.syncOpenApi('folder-1', 'https://example.test/spec')).rejects.toThrow('Failed to fetch the OpenAPI file (HTTP 404).');
+    } finally {
+      fetchSpy.mockRestore();
+      language.setLanguage('de');
+    }
   });
 });

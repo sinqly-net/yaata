@@ -55,7 +55,7 @@
       type="button"
       (click)="$event.stopPropagation(); onContextMenu($event)"
       class="opacity-0 group-hover:opacity-100 p-0.5 text-slate-400 hover:text-white hover:bg-slate-600/60 rounded transition-all cursor-pointer"
-      title="Optionen (Rechtsklick)"
+      [title]="'collection.menu.options' | i18n"
     >
       <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
         <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />

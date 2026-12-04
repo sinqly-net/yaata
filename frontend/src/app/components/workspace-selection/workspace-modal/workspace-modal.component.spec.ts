@@ -5,6 +5,7 @@ import { GlobalSelectionStore } from 'stores/global-selection-store';
 import { of, throwError } from 'rxjs';
 import { Workspace } from 'types/Workspace';
 import { WorkspaceAccess } from 'types/WorkspaceAccess';
+import { LanguageService } from 'services/language.service';
 
 describe('WorkspaceModal', () => {
   let component: WorkspaceModal;
@@ -32,6 +33,7 @@ describe('WorkspaceModal', () => {
 
     fixture = TestBed.createComponent(WorkspaceModal);
     component = fixture.componentInstance;
+    TestBed.inject(LanguageService).setLanguage('de');
     fixture.detectChanges();
   });
 
@@ -119,7 +121,32 @@ describe('WorkspaceModal', () => {
     component.nameInput.set('   ');
     component.save();
 
-    expect(component.errorMessage()).toContain('Bitte gib einen Namen');
+    expect(component.errorKey()).toBe('workspace.errors.nameRequired');
     expect(mockWorkspaceService.createWorkspace).not.toHaveBeenCalled();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Bitte gib einen Namen für den Workspace ein.');
+    TestBed.inject(LanguageService).setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Please enter a name for the workspace.');
+  });
+
+  it('translates fallback errors but leaves server details unchanged', () => {
+    component.openCreate();
+    component.nameInput.set('Workspace');
+    mockWorkspaceService.createWorkspace.mockReturnValue(throwError(() => ({})));
+    component.save();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Fehler beim Erstellen des Workspaces.');
+    TestBed.inject(LanguageService).setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Failed to create the workspace.');
+
+    mockWorkspaceService.createWorkspace.mockReturnValue(throwError(() => ({error: {detail: 'Server detail'}})));
+    component.save();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Server detail');
+    TestBed.inject(LanguageService).setLanguage('de');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Server detail');
   });
 });

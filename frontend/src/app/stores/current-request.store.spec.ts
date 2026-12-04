@@ -4,6 +4,7 @@ import {vi} from 'vitest';
 import {CurrentRequestStore} from './current-request.store';
 import {ExecutionFrame, Requesting} from 'services/requesting';
 import {RequestHistory} from 'types/RequestHistory';
+import {LanguageService} from 'services/language.service';
 
 describe('CurrentRequestStore streaming', () => {
   let frames: Subject<ExecutionFrame>;
@@ -73,5 +74,37 @@ describe('CurrentRequestStore streaming', () => {
     expect(store.stream()?.text).toBe('partial');
     expect(store.stream()?.status).toBe('error');
     expect(store.isExecuting()).toBe(false);
+  });
+
+  it('localizes a missing transport error message', () => {
+    const language = TestBed.inject(LanguageService);
+    language.setLanguage('en');
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      store.sendRequest();
+      frames.next({type: 'start', status_code: 200, headers: {}});
+      frames.error({});
+      expect(store.errorMessage()).toBe('The stream transfer failed.');
+      expect(store.stream()?.error).toBe('The stream transfer failed.');
+    } finally {
+      consoleSpy.mockRestore();
+      language.setLanguage('de');
+    }
+  });
+
+  it('localizes the execution fallback without changing the original error', () => {
+    const language = TestBed.inject(LanguageService);
+    language.setLanguage('en');
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const originalError = {};
+    try {
+      store.sendRequest();
+      frames.error(originalError);
+      expect(store.errorMessage()).toBe('Error executing the request');
+      expect(store.result()?.error).toBe(originalError);
+    } finally {
+      consoleSpy.mockRestore();
+      language.setLanguage('de');
+    }
   });
 });

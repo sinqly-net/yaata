@@ -3,7 +3,7 @@ import {RequestModalComponent} from './request-modal.component';
 import {RequestService} from 'services/request.service';
 import {provideHttpClient} from '@angular/common/http';
 import {provideHttpClientTesting} from '@angular/common/http/testing';
-import {of} from 'rxjs';
+import {of, throwError} from 'rxjs';
 import {Request} from 'types/Request';
 import {UUID} from 'types/UUID';
 
@@ -29,6 +29,24 @@ describe('RequestModalComponent', () => {
 
   it('should be closed initially', () => {
     expect(component.isOpen()).toBe(false);
+  });
+
+  it('distinguishes validation, external and fallback errors', () => {
+    component.openCreate('f-1' as UUID, [{id: 'f-1' as UUID, name: 'Folder'}]);
+    component.onSubmit();
+    expect(component.errorKey()).toBe('collection.request.nameRequired');
+
+    vi.spyOn(requestService, 'createRequest')
+      .mockReturnValueOnce(throwError(() => ({error: {detail: 'External detail'}})))
+      .mockReturnValueOnce(throwError(() => ({})));
+    component.name.set('Example');
+    component.onSubmit();
+    expect(component.errorMessage()).toBe('External detail');
+    expect(component.errorKey()).toBeNull();
+
+    component.onSubmit();
+    expect(component.errorMessage()).toBeNull();
+    expect(component.errorKey()).toBe('collection.request.createError');
   });
 
   it('should open in create mode and submit new request', () => {

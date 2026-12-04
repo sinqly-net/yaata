@@ -3,6 +3,47 @@ import {Collection} from 'types/Collection';
 import {exportCollectionAsPostman, exportCollectionAsYaata, parseCollectionImportJson, parseCurlImport} from './collection-transfer';
 
 describe('collection transfer formats', () => {
+  it('exposes structured errors while retaining the German message', () => {
+    expect(() => parseCollectionImportJson('{')).toThrowError(expect.objectContaining({
+      key: 'import.errors.invalidJson', params: {}, message: 'Die ausgewählte Datei enthält kein gültiges JSON.',
+    }));
+    expect(() => parseCollectionImportJson('{"format":"yaata.collection"}')).toThrowError(expect.objectContaining({
+      key: 'import.errors.yaataVersionMissing', params: {},
+      message: 'Die YAATA-Collection-Version „unbekannt“ wird nicht unterstützt.',
+    }));
+    expect(() => parseCollectionImportJson('{"format":"yaata.collection","version":"{{version}}"}')).toThrowError(expect.objectContaining({
+      key: 'import.errors.yaataVersionUnsupported', params: {version: '{{version}}'},
+      message: 'Die YAATA-Collection-Version „{{version}}“ wird nicht unterstützt.',
+    }));
+  });
+
+  it('preserves warning strings and provides deduplicated structured warning details', () => {
+    const parsed = parseCollectionImportJson(JSON.stringify({
+      info: {}, variable: [{key: 'x'}], item: [
+        {name: '{{name}}', request: {method: 'CUSTOM', url: 'https://example.test'}},
+        {name: '{{name}}', request: {method: 'CUSTOM', url: 'https://example.test'}},
+      ],
+    }));
+    expect(parsed.warnings).toEqual([
+      'HTTP-Methode „CUSTOM“ für „{{name}}“ wird nicht unterstützt und wurde zu GET geändert.',
+      'Collection-Variablen werden nicht importiert; vorhandene {{Variablen}} bleiben im Request-Text.',
+    ]);
+    expect(parsed.warningDetails).toEqual([
+      {key: 'import.warnings.unsupportedMethod', params: {method: 'CUSTOM', name: '{{name}}'}},
+      {key: 'import.warnings.collectionVariables', params: {variables: '{{Variablen}}'}},
+    ]);
+  });
+
+  it('reports cURL and Insomnia warnings with matching details', () => {
+    const curl = parseCurlImport('curl --data @private --data @other https://example.test');
+    expect(curl.warningDetails).toEqual([{key: 'import.warnings.curlFileReferenceUnsupported', params: {}}]);
+    expect(curl.warnings).toHaveLength(1);
+    const insomnia = parseCollectionImportJson(JSON.stringify({
+      __export_format: 4, resources: [{_type: 'environment'}],
+    }));
+    expect(insomnia.warningDetails).toEqual([{key: 'import.warnings.insomniaResourcesUnsupported', params: {}}]);
+  });
+
   it('parses a cURL command with quoted values, headers, body, and query parameters', () => {
     const parsed = parseCurlImport(`curl --request POST 'https://api.example.test/users?active=true' \\
       --header 'Content-Type: application/json' --header 'X-Test: value' \\

@@ -1,6 +1,31 @@
 import {parseOpenApiSpec} from './openapi';
 
 describe('parseOpenApiSpec', () => {
+  it('exposes structured reference and server-variable errors without changing their values', () => {
+    expect(() => parseOpenApiSpec({
+      openapi: '3.0.0', paths: {'/status': {get: {$ref: 'external/{{reference}}'}}},
+    }, 'https://host.test/spec.json')).toThrowError(expect.objectContaining({
+      key: 'import.errors.openApiExternalReference', params: {reference: 'external/{{reference}}'},
+      message: 'Externe OpenAPI-Referenz wird nicht unterstützt: external/{{reference}}',
+    }));
+    expect(() => parseOpenApiSpec({
+      openapi: '3.0.0', servers: [{url: 'https://{region}.example.test'}], paths: {'/status': {get: {}}},
+    }, 'https://host.test/spec.json')).toThrowError(expect.objectContaining({
+      key: 'import.errors.openApiServerVariableMissingDefault', params: {variableName: 'region'},
+      message: 'Für die Server-Variable "region" fehlt ein Standardwert.',
+    }));
+  });
+
+  it('distinguishes missing and cyclic local references', () => {
+    const spec = (reference: string, components: object = {}) => ({
+      openapi: '3.0.0', components, paths: {'/status': {get: {$ref: reference}}},
+    });
+    expect(() => parseOpenApiSpec(spec('#/components/missing'), 'https://host.test/spec.json'))
+      .toThrowError(expect.objectContaining({key: 'import.errors.openApiReferenceNotFound', params: {reference: '#/components/missing'}}));
+    expect(() => parseOpenApiSpec(spec('#/components/cycle', {cycle: {$ref: '#/components/cycle'}}), 'https://host.test/spec.json'))
+      .toThrowError(expect.objectContaining({key: 'import.errors.openApiCyclicReference', params: {reference: '#/components/cycle'}}));
+  });
+
   it('creates operations with tag grouping, path parameters, headers, query parameters and JSON body', () => {
     const operations = parseOpenApiSpec({
       openapi: '3.1.0',

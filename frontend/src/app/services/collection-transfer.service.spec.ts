@@ -4,6 +4,7 @@ import {CollectionTransferService, CollectionImportError} from './collection-tra
 import {FolderService} from 'services/folder.service';
 import {RequestService} from 'services/request.service';
 import {ParsedCollection} from 'utils/collection-transfer';
+import {LanguageService} from 'services/language.service';
 
 describe('CollectionTransferService', () => {
   let service: CollectionTransferService;
@@ -105,5 +106,21 @@ describe('CollectionTransferService', () => {
       name: 'CollectionImportError',
       completed: {folders: 2, requests: 0},
     } satisfies Partial<CollectionImportError>);
+  });
+
+  it('localizes import failures while retaining the original API error', async () => {
+    const language = TestBed.inject(LanguageService);
+    const originalError = {error: {detail: 'Servermeldung'}};
+    language.setLanguage('en');
+    try {
+      requestService.createRequest.mockReturnValue(throwError(() => originalError));
+      await expect(service.importIntoCollection(parsed, 'collection-1')).rejects.toMatchObject({
+        message: 'The import was aborted prematurely.',
+        completed: {folders: 2, requests: 0},
+        originalError,
+      });
+    } finally {
+      language.setLanguage('de');
+    }
   });
 });

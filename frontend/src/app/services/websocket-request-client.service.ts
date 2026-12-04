@@ -1,6 +1,7 @@
 import {Injectable, signal} from '@angular/core';
 import {environment} from 'root/environments/environment';
 import {UUID} from 'types/UUID';
+import {injectServiceTranslations} from 'services/service-translations';
 
 export type WebSocketConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 export interface WebSocketLogEntry {
@@ -15,6 +16,7 @@ const MAX_LOG_BYTES = 2 * 1024 * 1024;
 
 @Injectable()
 export class WebSocketRequestClientService {
+  private readonly translate = injectServiceTranslations();
   readonly status = signal<WebSocketConnectionStatus>('disconnected');
   readonly messages = signal<WebSocketLogEntry[]>([]);
   readonly errorMessage = signal<string | null>(null);
@@ -39,25 +41,25 @@ export class WebSocketRequestClientService {
       };
       socket.onerror = () => {
         if (this.socket !== socket) return;
-        this.setError('Die Verbindung zum YAATA-Backend ist fehlgeschlagen.');
+        this.setError(this.translate.instant('service.errors.backendConnectionFailed'));
       };
       socket.onclose = event => {
         if (this.socket !== socket) return;
         this.socket = null;
         if (event.code !== 1000 && this.status() !== 'error') {
-          this.setError('Die WebSocket-Verbindung wurde unerwartet geschlossen.');
+          this.setError(this.translate.instant('service.errors.socketClosedUnexpectedly'));
         }
         this.status.set('disconnected');
       };
     } catch {
-      this.setError('Die WebSocket-Verbindung konnte nicht gestartet werden.');
+      this.setError(this.translate.instant('service.errors.socketStartFailed'));
     }
   }
 
   send(message: string): boolean {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return false;
     if (new TextEncoder().encode(message).byteLength > MAX_MESSAGE_BYTES) {
-      this.setError('Nachrichten sind auf 1 MiB begrenzt.');
+      this.setError(this.translate.instant('service.errors.messageTooLarge'));
       return false;
     }
     try {
@@ -65,7 +67,7 @@ export class WebSocketRequestClientService {
       this.appendMessage('sent', message);
       return true;
     } catch {
-      this.setError('Die Nachricht konnte nicht gesendet werden.');
+      this.setError(this.translate.instant('service.errors.messageSendFailed'));
       return false;
     }
   }
@@ -90,7 +92,7 @@ export class WebSocketRequestClientService {
     try {
       event = JSON.parse(String(raw)) as Record<string, unknown>;
     } catch {
-      this.setError('Das Backend hat eine ungültige WebSocket-Antwort gesendet.');
+      this.setError(this.translate.instant('service.errors.socketResponseInvalid'));
       return;
     }
 
@@ -101,10 +103,10 @@ export class WebSocketRequestClientService {
     } else if (event['type'] === 'closed') {
       const code = event['code'];
       const reason = typeof event['reason'] === 'string' ? event['reason'] : '';
-      if (code && code !== 1000) this.setError(reason || `Der Zielserver hat die Verbindung geschlossen (${code}).`);
+      if (code && code !== 1000) this.setError(reason || this.translate.instant('service.errors.targetConnectionClosed', {code}));
       this.status.set('disconnected');
     } else if (event['type'] === 'error') {
-      this.setError(typeof event['message'] === 'string' ? event['message'] : 'WebSocket-Fehler.');
+      this.setError(typeof event['message'] === 'string' ? event['message'] : this.translate.instant('service.errors.socketError'));
     }
   }
 

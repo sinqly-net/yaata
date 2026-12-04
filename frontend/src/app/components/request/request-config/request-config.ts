@@ -10,6 +10,7 @@ import {
 } from 'components/request/request-config/parameters/request-config-parameters.component';
 import {RequestConfigHeaders} from 'components/request/request-config/headers/request-config-headers.component';
 import {RequestConfigUrl} from 'components/request/request-config/url/request-config-url.component';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 const tabConfig: { [key: string]: any } = {
   'body': RequestConfigBody,
@@ -23,7 +24,8 @@ const tabConfig: { [key: string]: any } = {
     NgComponentOutlet,
     TabItem,
     Tabs,
-    RequestConfigUrl
+    RequestConfigUrl,
+    I18nPipe
   ],
   templateUrl: './request-config.html',
   styleUrl: './request-config.scss',

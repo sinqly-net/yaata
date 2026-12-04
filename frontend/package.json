@@ -32,6 +32,7 @@
     "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",
     "@fontsource/poppins": "^5.2.7",
     "@ngrx/signals": "^21.1.1",
+    "@ngx-translate/core": "^18.1.0",
     "flowbite": "^4.0.2",
     "monaco-editor": "^0.56.0",
     "rxjs": "~7.8.0",

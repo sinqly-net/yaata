@@ -3,10 +3,11 @@ import {FormsModule} from '@angular/forms';
 import {FolderService} from 'services/folder.service';
 import {UUID} from 'types/UUID';
 import {Folder} from 'types/Folder';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 @Component({
   selector: 'app-folder-modal',
-  imports: [FormsModule],
+  imports: [FormsModule, I18nPipe],
   templateUrl: './folder-modal.component.html',
   styleUrl: './folder-modal.component.scss',
 })
@@ -23,6 +24,7 @@ export class FolderModalComponent {
   name = signal<string>('');
   isLoading = signal<boolean>(false);
   errorMessage = signal<string | null>(null);
+  errorKey = signal<string | null>(null);
 
   saved = output<Folder>();
 
@@ -34,6 +36,7 @@ export class FolderModalComponent {
     this.parentName.set(parentFolder?.name ?? null);
     this.name.set('');
     this.errorMessage.set(null);
+    this.errorKey.set(null);
     this.isLoading.set(false);
     this.isOpen.set(true);
   }
@@ -46,6 +49,7 @@ export class FolderModalComponent {
     this.parentName.set(null);
     this.name.set(folder.name);
     this.errorMessage.set(null);
+    this.errorKey.set(null);
     this.isLoading.set(false);
     this.isOpen.set(true);
   }
@@ -53,13 +57,16 @@ export class FolderModalComponent {
   close() {
     this.isOpen.set(false);
     this.errorMessage.set(null);
+    this.errorKey.set(null);
     this.isLoading.set(false);
   }
 
   onSubmit() {
     const trimmedName = this.name().trim();
+    this.errorMessage.set(null);
+    this.errorKey.set(null);
     if (!trimmedName) {
-      this.errorMessage.set('Bitte gib einen Ordnernamen ein.');
+      this.errorKey.set('collection.folder.nameRequired');
       return;
     }
 
@@ -84,7 +91,8 @@ export class FolderModalComponent {
         },
         error: (err) => {
           this.isLoading.set(false);
-          this.errorMessage.set(err?.error?.detail || 'Fehler beim Erstellen des Ordners');
+          if (err?.error?.detail) this.errorMessage.set(err.error.detail);
+          else this.errorKey.set('collection.folder.createError');
         }
       });
     } else {
@@ -99,7 +107,8 @@ export class FolderModalComponent {
         },
         error: (err) => {
           this.isLoading.set(false);
-          this.errorMessage.set(err?.error?.detail || 'Fehler beim Umbenennen des Ordners');
+          if (err?.error?.detail) this.errorMessage.set(err.error.detail);
+          else this.errorKey.set('collection.folder.renameError');
         }
       });
     }

@@ -5,6 +5,7 @@ import {provideHttpClientTesting} from '@angular/common/http/testing';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {By} from '@angular/platform-browser';
 import {VariablePickerComponent} from 'components/variable-picker/variable-picker.component';
+import {LanguageService} from 'services/language.service';
 
 describe('VariableInputComponent', () => {
   let component: VariableInputComponent;
@@ -20,10 +21,13 @@ describe('VariableInputComponent', () => {
       ],
     }).compileComponents();
 
+    TestBed.inject(LanguageService).setLanguage('de');
     fixture = TestBed.createComponent(VariableInputComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   });
+
+  afterEach(() => TestBed.inject(LanguageService).setLanguage('de'));
 
   it('should create', () => {
     expect(component).toBeTruthy();
@@ -116,5 +120,18 @@ describe('VariableInputComponent', () => {
     const picker = fixture.debugElement.query(By.directive(VariablePickerComponent)).componentInstance as VariablePickerComponent;
 
     expect(picker.showRequestVariables()).toBe(false);
+  });
+
+  it('updates the default placeholder but preserves an explicit placeholder', () => {
+    const input = fixture.nativeElement.querySelector('input');
+    expect(input.placeholder).toBe('Wert oder ${request.field}');
+    TestBed.inject(LanguageService).setLanguage('en');
+    fixture.detectChanges();
+    expect(input.placeholder).toBe('Value or ${request.field}');
+    fixture.componentRef.setInput('placeholder', 'Customer URL');
+    fixture.detectChanges();
+    TestBed.inject(LanguageService).setLanguage('de');
+    fixture.detectChanges();
+    expect(input.placeholder).toBe('Customer URL');
   });
 });

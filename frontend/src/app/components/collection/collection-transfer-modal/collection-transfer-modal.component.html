@@ -12,14 +12,14 @@
     >
       <header class="flex items-center justify-between border-b border-slate-800 px-5 py-4">
         <div>
-          <h2 id="collection-import-title" class="text-sm font-semibold text-white">Anfragen importieren</h2>
-          <p class="mt-1 text-xs text-slate-400">Importiere cURL oder einen JSON-Export in diese Collection.</p>
+          <h2 id="collection-import-title" class="text-sm font-semibold text-white">{{ 'collection.menu.import' | i18n }}</h2>
+          <p class="mt-1 text-xs text-slate-400">{{ 'collection.transfer.description' | i18n }}</p>
         </div>
         <button
           type="button"
           (click)="close()"
           [disabled]="isLoading()"
-          aria-label="Import schließen"
+          [attr.aria-label]="'collection.transfer.close' | i18n"
           class="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed"
         >
           <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -45,12 +45,12 @@
             [class.border-sky-500]="source() === 'file'"
             [class.bg-sky-950/50]="source() === 'file'"
             class="rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800"
-          >Datei</button>
+          >{{ 'collection.transfer.file' | i18n }}</button>
         </div>
 
         @if (source() === 'curl') {
           <div>
-            <label for="curl-import" class="mb-1.5 block text-xs font-medium text-slate-300">cURL-Befehl</label>
+            <label for="curl-import" class="mb-1.5 block text-xs font-medium text-slate-300">{{ 'collection.transfer.curlCommand' | i18n }}</label>
             <textarea
               id="curl-import"
               [ngModel]="curlText()"
@@ -63,7 +63,7 @@
           </div>
         } @else {
           <div class="space-y-2">
-            <label for="collection-import-file" class="block text-xs font-medium text-slate-300">Exportdatei (JSON)</label>
+            <label for="collection-import-file" class="block text-xs font-medium text-slate-300">{{ 'collection.transfer.exportFile' | i18n }}</label>
             <input
               id="collection-import-file"
               type="file"
@@ -72,17 +72,19 @@
               class="block w-full cursor-pointer rounded-lg border border-slate-700 bg-slate-950 text-xs text-slate-300 file:mr-3 file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:text-xs file:text-slate-200 hover:file:bg-slate-700"
             />
             @if (fileName()) {
-              <p class="text-xs text-slate-400">Ausgewählt: <span class="text-slate-200">{{ fileName() }}</span></p>
+              <p class="text-xs text-slate-400">{{ 'collection.transfer.selected' | i18n }} <span class="text-slate-200">{{ fileName() }}</span></p>
             }
             <p class="text-[11px] leading-relaxed text-slate-500">
-              YAATA-Collection v1 (native Ordnerstruktur), Postman v2.0/v2.1 (auch Bruno-Export als Postman-JSON) oder Insomnia v4.
+              {{ 'collection.transfer.formats' | i18n }}
             </p>
-            <p class="text-[11px] leading-relaxed text-amber-300/80">Exportdateien können Zugangsdaten in Headern oder Bodies enthalten.</p>
+            <p class="text-[11px] leading-relaxed text-amber-300/80">{{ 'collection.transfer.credentialsWarning' | i18n }}</p>
           </div>
         }
 
-        @if (errorMessage()) {
+        @if (errorKey() || errorMessage()) {
           <div role="alert" class="rounded-lg border border-rose-800/70 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">
+            @if (errorKey(); as key) { {{ key | i18n: errorParams() }} }
+            @if (partialImport(); as partial) { {{ 'collection.transfer.partial' | i18n: partial }} }
             {{ errorMessage() }}
           </div>
         }
@@ -93,7 +95,7 @@
             (click)="parseInput()"
             [disabled]="isLoading() || (source() === 'curl' ? !curlText().trim() : !fileText())"
             class="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >Importdaten prüfen</button>
+          >{{ 'collection.transfer.check' | i18n }}</button>
         </div>
 
         @if (parsed(); as result) {
@@ -102,22 +104,28 @@
               <div class="min-w-0">
                 <p class="truncate text-xs font-semibold text-white">{{ result.name }}</p>
                 <p class="mt-1 text-[11px] text-slate-400">
-                  {{ requestCount() }} Anfragen · {{ folderCount() }} Ordner im Import
+                  {{ 'collection.transfer.counts' | i18n: {requests: requestCount(), folders: folderCount()} }}
                 </p>
               </div>
-              <span class="shrink-0 rounded bg-emerald-950 px-2 py-1 text-[10px] font-medium text-emerald-300">Geprüft</span>
+              <span class="shrink-0 rounded bg-emerald-950 px-2 py-1 text-[10px] font-medium text-emerald-300">{{ 'collection.transfer.checked' | i18n }}</span>
             </div>
 
             @if (result.warnings.length) {
               <div class="space-y-1 rounded border border-amber-800/60 bg-amber-950/30 p-2 text-[11px] text-amber-200">
-                @for (warning of result.warnings; track warning) {
-                  <p>{{ warning }}</p>
+                @if (result.warningDetails; as warnings) {
+                  @for (warning of warnings; track $index) {
+                    <p>{{ warning.key | i18n: warning.params }}</p>
+                  }
+                } @else {
+                  @for (warning of result.warnings; track $index) {
+                    <p>{{ warning }}</p>
+                  }
                 }
               </div>
             }
 
             <div class="space-y-2 border-t border-slate-800 pt-3">
-              <p class="text-xs font-medium text-slate-300">Ziel in dieser Collection</p>
+              <p class="text-xs font-medium text-slate-300">{{ 'collection.transfer.destination' | i18n }}</p>
               @if (result.sourceFormat === 'yaata') {
                 <label class="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
                   <input
@@ -127,7 +135,7 @@
                     (change)="destination.set('collection')"
                     class="border-slate-600 bg-slate-950 text-sky-500 focus:ring-sky-500"
                   />
-                  Ordnerstruktur direkt in die Collection übernehmen
+                  {{ 'collection.transfer.direct' | i18n }}
                 </label>
               }
               <label class="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
@@ -138,7 +146,7 @@
                   (change)="destination.set('new')"
                   class="border-slate-600 bg-slate-950 text-sky-500 focus:ring-sky-500"
                 />
-                Neuen Importordner erstellen
+                {{ 'collection.transfer.newFolder' | i18n }}
               </label>
               @if (destination() === 'new') {
                 <input
@@ -146,7 +154,7 @@
                   [ngModel]="newFolderName()"
                   (ngModelChange)="newFolderName.set($event)"
                   name="importFolderName"
-                  aria-label="Name des Importordners"
+                  [attr.aria-label]="'collection.transfer.folderName' | i18n"
                   class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
                 />
               }
@@ -160,14 +168,14 @@
                   (change)="destination.set('existing')"
                   class="border-slate-600 bg-slate-950 text-sky-500 focus:ring-sky-500"
                 />
-                In vorhandenen Ordner importieren
+                {{ 'collection.transfer.existingFolder' | i18n }}
               </label>
               @if (destination() === 'existing') {
                 <select
                   [ngModel]="targetFolderId()"
                   (ngModelChange)="targetFolderId.set($event)"
                   name="importTargetFolder"
-                  aria-label="Zielordner auswählen"
+                  [attr.aria-label]="'collection.transfer.selectFolder' | i18n"
                   class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
                 >
                   @for (folder of availableFolders(); track folder.id) {
@@ -185,14 +193,14 @@
             (click)="close()"
             [disabled]="isLoading()"
             class="rounded-lg bg-slate-800 px-3.5 py-2 text-xs text-slate-300 transition-colors hover:bg-slate-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
-          >Abbrechen</button>
+          >{{ 'collection.common.cancel' | i18n }}</button>
           <button
             type="button"
             (click)="importItems()"
             [disabled]="!parsed() || isLoading() || (destination() === 'new' && !newFolderName().trim()) || (destination() === 'existing' && !targetFolderId())"
             class="rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-sky-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
           >
-            {{ isLoading() ? 'Import läuft…' : 'Importieren' }}
+            {{ (isLoading() ? 'collection.transfer.importing' : 'collection.transfer.import') | i18n }}
           </button>
         </footer>
       </div>

@@ -5,6 +5,7 @@ import {RequestHistory} from 'types/RequestHistory';
 import {Requesting} from 'services/requesting';
 import {UUID} from 'types/UUID';
 import {Subscription} from 'rxjs';
+import {injectServiceTranslations} from 'services/service-translations';
 
 export interface StreamResult {
   status: 'running' | 'ended' | 'cancelled' | 'error';
@@ -55,6 +56,7 @@ export const CurrentRequestStore = signalStore(
   withState(initialState),
   withProps(() => ({
     _requesting: inject(Requesting),
+    _translate: injectServiceTranslations(),
     _execution: {subscription: null as Subscription | null, generation: 0},
   })),
   withMethods(store => ({
@@ -212,7 +214,7 @@ export const CurrentRequestStore = signalStore(
           console.error('Request execution error:', err);
           const stream = store.stream();
           if (stream) {
-            const message = err.message || 'Die Stream-Übertragung ist fehlgeschlagen.';
+            const message = err.message || store._translate.instant('service.errors.streamTransferFailed');
             patchState(store, {isExecuting: false, stream: {...stream, status: 'error', error: message}, errorMessage: message});
             return;
           }
@@ -238,7 +240,7 @@ export const CurrentRequestStore = signalStore(
           patchState(store, {
             isExecuting: false,
             result: errorResult,
-            errorMessage: err.message || 'Fehler beim Ausführen der Anfrage',
+            errorMessage: err.message || store._translate.instant('service.errors.executionFailed'),
           });
         },
       });

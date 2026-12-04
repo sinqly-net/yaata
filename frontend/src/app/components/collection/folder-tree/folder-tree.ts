@@ -7,11 +7,13 @@ import {draggable, dropTargetForElements} from '@atlaskit/pragmatic-drag-and-dro
 import {RequestMoveService} from 'services/request-move.service';
 import {getTreeDropPosition, orderTreeItems} from 'utils/tree-order';
 import {UUID} from 'types/UUID';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 @Component({
   selector: 'app-folder-tree',
   imports: [
-    RequestItem
+    RequestItem,
+    I18nPipe
   ],
   templateUrl: './folder-tree.html',
   styleUrl: './folder-tree.scss',

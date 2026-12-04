@@ -14,7 +14,7 @@
           <svg class="w-4 h-4 text-sky-400 shrink-0" fill="currentColor" viewBox="0 0 20 20">
             <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
           </svg>
-          <span class="text-xs font-semibold uppercase tracking-wider text-slate-300 truncate">Ordner & Anfragen</span>
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-300 truncate">{{ 'collection.menu.heading' | i18n }}</span>
         </div>
 
         <div class="flex items-center gap-1 shrink-0">
@@ -27,8 +27,8 @@
               [attr.aria-expanded]="isActionsMenuOpen()"
               aria-haspopup="menu"
               aria-controls="collection-actions-menu"
-              aria-label="Collection-Aktionen öffnen"
-              title="Collection-Aktionen"
+              [attr.aria-label]="'collection.menu.actions' | i18n"
+              [title]="'collection.menu.actions' | i18n"
               class="p-1 text-slate-400 hover:text-sky-400 hover:bg-slate-700/70 rounded transition-colors cursor-pointer"
             >
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -41,7 +41,7 @@
                 #actionMenu
                 id="collection-actions-menu"
                 role="menu"
-                aria-label="Collection-Aktionen"
+                [attr.aria-label]="'collection.menu.actions' | i18n"
                 (keydown)="onActionsMenuKeydown($event)"
                 class="absolute right-0 top-full z-30 mt-1 min-w-52 overflow-hidden rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl"
               >
@@ -55,7 +55,7 @@
                   <svg class="h-4 w-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 16V4m0 0L7 9m5-5l5 5M5 14v4a2 2 0 002 2h10a2 2 0 002-2v-4" />
                   </svg>
-                  Anfragen importieren
+                  {{ 'collection.menu.import' | i18n }}
                 </button>
                 <button
                   type="button"
@@ -68,8 +68,8 @@
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v12m0 0l-5-5m5 5l5-5M5 4h14a2 2 0 012 2v3M3 9V6a2 2 0 012-2" />
                   </svg>
                   <span class="flex flex-col">
-                    <span>Collection exportieren</span>
-                    <span class="text-[10px] text-amber-300/80">Kann Zugangsdaten enthalten</span>
+                    <span>{{ 'collection.menu.export' | i18n }}</span>
+                    <span class="text-[10px] text-amber-300/80">{{ 'collection.menu.credentialsWarning' | i18n }}</span>
                   </span>
                 </button>
                 <div class="my-1 border-t border-slate-800" role="separator"></div>
@@ -83,7 +83,7 @@
                   <svg class="h-4 w-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
                   </svg>
-                  Neue Anfrage
+                  {{ 'collection.menu.createRequest' | i18n }}
                 </button>
                 <button
                   type="button"
@@ -95,7 +95,7 @@
                   <svg class="h-4 w-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 13h6m-3-3v6m-9 1V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
                   </svg>
-                  Neuer Ordner
+                  {{ 'collection.menu.createFolder' | i18n }}
                 </button>
               </div>
             }
@@ -105,7 +105,7 @@
             type="button"
             (click)="toggleSidebar()"
             class="p-1 text-slate-400 hover:text-white hover:bg-slate-700/70 rounded transition-colors cursor-pointer"
-            title="Seitenleiste einklappen"
+            [title]="'collection.menu.collapse' | i18n"
           >
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
@@ -120,7 +120,7 @@
           <button
             type="button"
             (click)="clearMoveError()"
-            aria-label="Fehlermeldung schließen"
+            [attr.aria-label]="'collection.menu.dismissError' | i18n"
             class="shrink-0 text-rose-300 hover:text-white"
           >×</button>
         </div>
@@ -136,7 +136,7 @@
             <svg class="w-8 h-8 text-slate-600 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
             </svg>
-            <span class="text-xs text-slate-400 mb-3">Keine Ordner vorhanden</span>
+            <span class="text-xs text-slate-400 mb-3">{{ 'collection.menu.empty' | i18n }}</span>
           </div>
         }
       </div>
@@ -148,7 +148,7 @@
         type="button"
         (click)="toggleSidebar()"
         class="p-1.5 text-slate-400 hover:text-sky-400 hover:bg-slate-700/80 rounded transition-colors cursor-pointer w-full flex flex-col items-center gap-2"
-        title="Ordner & Anfragen ausklappen">
+        [title]="'collection.menu.expand' | i18n">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
         </svg>
@@ -159,9 +159,9 @@
       <div
         (click)="toggleSidebar()"
         class="mt-4 flex-1 flex items-center justify-center cursor-pointer select-none"
-        title="Ordner & Anfragen ausklappen">
+        [title]="'collection.menu.expand' | i18n">
         <span class="text-[11px] font-medium text-slate-400 hover:text-slate-200 tracking-wider uppercase [writing-mode:vertical-lr] rotate-180">
-          Ordner & Anfragen
+          {{ 'collection.menu.heading' | i18n }}
         </span>
       </div>
     </aside>

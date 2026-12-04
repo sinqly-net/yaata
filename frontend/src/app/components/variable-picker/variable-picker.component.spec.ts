@@ -11,6 +11,7 @@ import {EnvironmentSelectionService} from 'services/environment-selection.servic
 import {CollectionService} from 'services/collection.service';
 import {Observable} from 'rxjs';
 import {CollectionEnvironment} from 'types/CollectionEnvironment';
+import {LanguageService} from 'services/language.service';
 
 describe('VariablePickerComponent', () => {
   let component: VariablePickerComponent;
@@ -46,6 +47,7 @@ describe('VariablePickerComponent', () => {
       ],
     }).compileComponents();
 
+    TestBed.inject(LanguageService).setLanguage('de');
     requestingService = TestBed.inject(Requesting);
     fixture = TestBed.createComponent(VariablePickerComponent);
     component = fixture.componentInstance;
@@ -54,6 +56,8 @@ describe('VariablePickerComponent', () => {
     mockCollectionService.getEnvironments.mockReset().mockReturnValue(of({environments: []}));
     fixture.detectChanges();
   });
+
+  afterEach(() => TestBed.inject(LanguageService).setLanguage('de'));
 
   it('should create', () => {
     expect(component).toBeTruthy();
@@ -166,5 +170,21 @@ describe('VariablePickerComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Environment-Variable auswählen');
     expect(fixture.nativeElement.textContent).toContain('MQTT_USER');
     expect(fixture.nativeElement.textContent).not.toContain('Anfrage suchen');
+  });
+
+  it('interpolates the environment name without translating user data', () => {
+    const environment = {id: 'env-empty', name: 'Customer-Umgebung', variables: {}};
+    selectedCollection.set({id: 'collection-empty'});
+    mockCollectionService.getEnvironments.mockReturnValue(of({environments: [environment]}));
+    const environmentSelection = TestBed.inject(EnvironmentSelectionService);
+    environmentSelection.selectCollection('collection-empty');
+    environmentSelection.selectEnvironment(environment.id);
+    component.isOpen.set(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Keine Variablen in „Customer-Umgebung“.');
+
+    TestBed.inject(LanguageService).setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('No variables in “Customer-Umgebung”.');
   });
 });

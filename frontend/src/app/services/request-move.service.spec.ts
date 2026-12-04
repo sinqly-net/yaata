@@ -3,6 +3,7 @@ import {of, throwError} from 'rxjs';
 import {RequestMoveService} from './request-move.service';
 import {CollectionService} from 'services/collection.service';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
+import {LanguageService} from 'services/language.service';
 
 describe('RequestMoveService', () => {
   let service: RequestMoveService;
@@ -49,6 +50,22 @@ describe('RequestMoveService', () => {
 
     expect(service.errorMessage()).toBe('No write access');
     expect(globalSelectionStore.reloadWorkspaces).not.toHaveBeenCalled();
+  });
+
+  it('localizes its fallback while preserving API details', async () => {
+    const language = TestBed.inject(LanguageService);
+    language.setLanguage('en');
+    try {
+      collectionService.reorderItem.mockReturnValue(throwError(() => ({})));
+      await service.moveTreeItem('folder', 'folder-1', null, 0, 'collection-1');
+      expect(service.errorMessage()).toBe('The item could not be moved or reordered.');
+
+      collectionService.reorderItem.mockReturnValue(throwError(() => ({error: {detail: 'Servermeldung'}})));
+      await service.moveTreeItem('folder', 'folder-1', null, 0, 'collection-1');
+      expect(service.errorMessage()).toBe('Servermeldung');
+    } finally {
+      language.setLanguage('de');
+    }
   });
 
   it('sends folder reorder data to the same endpoint', async () => {

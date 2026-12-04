@@ -9,21 +9,21 @@
     >
       <header class="flex items-center justify-between border-b border-slate-800 px-5 py-4">
         <div>
-          <h2 id="openapi-link-title" class="text-sm font-semibold text-white">OpenAPI mit „{{ folder()?.name }}“ verknüpfen</h2>
-          <p class="mt-1 text-[11px] text-slate-400">JSON-Spezifikation im Format OpenAPI 3.0 oder 3.1</p>
+          <h2 id="openapi-link-title" class="text-sm font-semibold text-white">{{ 'collection.openapi.title' | i18n: {name: folder()?.name} }}</h2>
+          <p class="mt-1 text-[11px] text-slate-400">{{ 'collection.openapi.description' | i18n }}</p>
         </div>
-        <button type="button" (click)="close()" [disabled]="isLoading()" aria-label="Schließen" class="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-50">×</button>
+        <button type="button" (click)="close()" [disabled]="isLoading()" [attr.aria-label]="'collection.common.close' | i18n" class="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-50">×</button>
       </header>
 
       <div class="space-y-4 p-5">
-        @if (errorMessage()) {
-          <div role="alert" class="rounded-lg border border-rose-800/70 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">{{ errorMessage() }}</div>
+        @if (errorMessage() || errorKey()) {
+          <div role="alert" class="rounded-lg border border-rose-800/70 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">@if (errorKey(); as key) { {{ key | i18n: errorParams() }} } @else { {{ errorMessage() }} }</div>
         }
-        @if (statusMessage()) {
-          <div role="status" class="rounded-lg border border-emerald-800/70 bg-emerald-950/40 px-3 py-2 text-xs text-emerald-300">{{ statusMessage() }}</div>
+        @if (statusKey(); as key) {
+          <div role="status" class="rounded-lg border border-emerald-800/70 bg-emerald-950/40 px-3 py-2 text-xs text-emerald-300">{{ key | i18n: {created: syncReport()?.created, updated: syncReport()?.updated, unchanged: syncReport()?.unchanged} }}</div>
         }
 
-        <label class="block text-xs font-medium text-slate-300" for="openapi-url">URL der OpenAPI-JSON-Datei</label>
+        <label class="block text-xs font-medium text-slate-300" for="openapi-url">{{ 'collection.openapi.url' | i18n }}</label>
         <input
           id="openapi-url"
           type="url"
@@ -37,25 +37,25 @@
         />
 
         <div class="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2.5 text-[11px] leading-relaxed text-slate-400">
-          Die Datei wird beim Synchronisieren direkt im Browser ohne App-Zugangsdaten abgerufen. Der Webserver muss CORS erlauben. OpenAPI-Security-Konfiguration, Cookie-Parameter und nicht-JSON-Bodies (zum Beispiel Datei-/Multipart-Bodies) werden nicht übernommen; Pfadparameter bleiben als Platzhalter in der URL. Unterstützt werden JSON-Bodies sowie Query- und Header-Parameter.
+          {{ 'collection.openapi.details' | i18n }}
         </div>
-        <p class="text-[11px] text-slate-400">Operationen werden nach Tags in Unterordner einsortiert. Neue und geänderte Einträge werden synchronisiert; nicht mehr vorhandene Einträge werden nicht gelöscht.</p>
+        <p class="text-[11px] text-slate-400">{{ 'collection.openapi.syncDetails' | i18n }}</p>
 
         <footer class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-4">
           <div>
             @if (hasLinkedUrl()) {
-              <button type="button" (click)="unlink()" [disabled]="isLoading()" class="rounded-lg px-3 py-2 text-xs text-rose-300 hover:bg-rose-950/50 disabled:opacity-50">Verknüpfung lösen</button>
+              <button type="button" (click)="unlink()" [disabled]="isLoading()" class="rounded-lg px-3 py-2 text-xs text-rose-300 hover:bg-rose-950/50 disabled:opacity-50">{{ 'collection.openapi.unlink' | i18n }}</button>
             }
           </div>
           <div class="flex items-center gap-2">
-            <button type="button" (click)="close()" [disabled]="isLoading()" class="rounded-lg bg-slate-800 px-3 py-2 text-xs text-slate-300 hover:bg-slate-700 disabled:opacity-50">Schließen</button>
+            <button type="button" (click)="close()" [disabled]="isLoading()" class="rounded-lg bg-slate-800 px-3 py-2 text-xs text-slate-300 hover:bg-slate-700 disabled:opacity-50">{{ 'collection.common.close' | i18n }}</button>
             @if (!urlIsUnchanged()) {
               <button type="button" (click)="saveLink()" [disabled]="isLoading() || !isValidUrl()" class="rounded-lg bg-sky-600 px-3 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50">
-                {{ hasLinkedUrl() ? 'URL ändern' : 'Verknüpfen' }}
+                {{ (hasLinkedUrl() ? 'collection.openapi.changeUrl' : 'collection.openapi.link') | i18n }}
               </button>
             } @else {
               <button type="button" (click)="synchronize()" [disabled]="isLoading()" class="rounded-lg bg-sky-600 px-3 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50">
-                {{ isLoading() ? 'Synchronisiere…' : 'Jetzt synchronisieren' }}
+                {{ (isLoading() ? 'collection.openapi.syncing' : 'collection.openapi.sync') | i18n }}
               </button>
             }
           </div>

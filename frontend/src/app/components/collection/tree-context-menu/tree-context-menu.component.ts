@@ -9,12 +9,13 @@ import {
 } from '@angular/core';
 import {Folder} from 'types/Folder';
 import {Request} from 'types/Request';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 export type ContextMenuType = 'folder' | 'request';
 
 @Component({
   selector: 'app-tree-context-menu',
-  imports: [],
+  imports: [I18nPipe],
   templateUrl: './tree-context-menu.component.html',
   styleUrl: './tree-context-menu.component.scss',
 })

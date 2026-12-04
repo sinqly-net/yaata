@@ -1,3 +1,5 @@
+import {TestBed} from '@angular/core/testing';
+import {LanguageService} from 'services/language.service';
 import {WebSocketRequestClientService} from './websocket-request-client.service';
 
 class FakeWebSocket {
@@ -38,10 +40,13 @@ describe('WebSocketRequestClientService', () => {
   beforeEach(() => {
     FakeWebSocket.instances = [];
     vi.stubGlobal('WebSocket', FakeWebSocket);
-    service = new WebSocketRequestClientService();
+    service = TestBed.runInInjectionContext(() => new WebSocketRequestClientService());
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    TestBed.inject(LanguageService).setLanguage('de');
+    vi.unstubAllGlobals();
+  });
 
   it('connects through the backend with the selected environment and relays text events', () => {
     service.connect('request-1', 'environment-1');
@@ -100,5 +105,17 @@ describe('WebSocketRequestClientService', () => {
     expect(service.messages()).toHaveLength(2);
     expect(service.messages()[0].message[0]).toBe('b');
     expect(service.messages()[1].message[0]).toBe('c');
+  });
+
+  it('localizes fallback errors without changing server messages', () => {
+    TestBed.inject(LanguageService).setLanguage('en');
+    service.connect('request-1', null);
+    const socket = FakeWebSocket.instances[0];
+    socket.receive({type: 'error', message: 'Servermeldung'});
+    expect(service.errorMessage()).toBe('Servermeldung');
+    socket.receive({type: 'closed', code: 4001});
+    expect(service.errorMessage()).toBe('The target server closed the connection (4001).');
+    socket.receive({type: 'closed', code: 4002, reason: 'Grund vom Server'});
+    expect(service.errorMessage()).toBe('Grund vom Server');
   });
 });

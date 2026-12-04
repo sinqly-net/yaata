@@ -3,6 +3,8 @@ import {provideHttpClient} from '@angular/common/http';
 import {vi} from 'vitest';
 import {ExecutionFrame, Requesting} from './requesting';
 import {EnvironmentSelectionService} from 'services/environment-selection.service';
+import {LanguageService} from 'services/language.service';
+import {translations} from 'i18n/translations';
 
 describe('Requesting streaming transport', () => {
   const request = {id: 'request-1', name: 'Test', created_at: new Date(), url: 'https://example.test', method: 'GET' as const, body: {}, headers: [], query_params: []};
@@ -20,7 +22,10 @@ describe('Requesting streaming transport', () => {
     service = TestBed.inject(Requesting);
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    TestBed.inject(LanguageService).setLanguage('de');
+    vi.unstubAllGlobals();
+  });
 
   it('decodes split UTF-8 frames incrementally and includes session and CSRF credentials', async () => {
     document.cookie = 'csrf_token=test-token';
@@ -61,5 +66,28 @@ describe('Requesting streaming transport', () => {
     source.close();
     await vi.waitFor(() => expect(errors).toHaveLength(1));
     expect(errors[0].message).toContain('unvollständig');
+  });
+
+  it('localizes HTTP errors after switching languages and interpolates the status', async () => {
+    TestBed.inject(LanguageService).setLanguage('en');
+    fetchMock.mockResolvedValue(new Response(null, {status: 503}));
+    const errors: Error[] = [];
+    service.executeStreaming(request).subscribe({error: error => errors.push(error)});
+    await vi.waitFor(() => expect(errors).toHaveLength(1));
+    expect(errors[0].message).toBe('Request failed (HTTP 503).');
+
+    TestBed.inject(LanguageService).setLanguage('de');
+    service.executeStreaming(request).subscribe({error: error => errors.push(error)});
+    await vi.waitFor(() => expect(errors).toHaveLength(2));
+    expect(errors[1].message).toBe('Anfrage fehlgeschlagen (HTTP 503).');
+  });
+
+  it('uses identical keys and interpolation parameters in both catalogs', () => {
+    const de: Record<string, string> = translations.de.service.errors;
+    const en: Record<string, string> = translations.en.service.errors;
+    expect(Object.keys(en).sort()).toEqual(Object.keys(de).sort());
+    for (const key of Object.keys(de)) {
+      expect(en[key].match(/{{\s*\w+\s*}}/g)?.sort() ?? []).toEqual(de[key].match(/{{\s*\w+\s*}}/g)?.sort() ?? []);
+    }
   });
 });

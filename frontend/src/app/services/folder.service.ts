@@ -5,6 +5,7 @@ import {environment} from 'root/environments/environment';
 import {Folder} from 'types/Folder';
 import {UUID} from 'types/UUID';
 import {OpenApiOperation, parseOpenApiSpec} from 'utils/openapi';
+import {injectServiceTranslations} from 'services/service-translations';
 
 export interface CreateFolderPayload {
   name: string;
@@ -27,6 +28,7 @@ export interface OpenApiSyncReport {
 })
 export class FolderService {
   private readonly http = inject(HttpClient);
+  private readonly translate = injectServiceTranslations();
   private readonly backendUrl = environment.backend_url;
 
   createFolder(payload: CreateFolderPayload): Observable<Folder> {
@@ -70,15 +72,15 @@ export class FolderService {
     try {
       response = await fetch(specUrl, {credentials: 'omit', mode: 'cors'});
     } catch {
-      throw new Error('Die OpenAPI-Datei konnte nicht abgerufen werden. Prüfe die URL und die CORS-Freigabe des Webservers.');
+      throw new Error(this.translate.instant('service.errors.openApiFetchFailed'));
     }
-    if (!response.ok) throw new Error(`Abruf der OpenAPI-Datei fehlgeschlagen (HTTP ${response.status}).`);
+    if (!response.ok) throw new Error(this.translate.instant('service.errors.openApiHttpFailed', {status: response.status}));
 
     let document: unknown;
     try {
       document = await response.json();
     } catch {
-      throw new Error('Der Webserver hat keine gültige JSON-Datei geliefert.');
+      throw new Error(this.translate.instant('service.errors.invalidJson'));
     }
     const operations: OpenApiOperation[] = parseOpenApiSpec(document, response.url || specUrl);
     return firstValueFrom(this.http.post<OpenApiSyncReport>(

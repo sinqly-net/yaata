@@ -10,7 +10,7 @@
         [class.text-amber-300]="client.status() === 'connecting'"
         [class.text-rose-300]="client.status() === 'error'"
         [class.text-slate-400]="client.status() === 'disconnected'">
-        {{ client.status() === 'connected' ? 'Verbunden' : client.status() === 'connecting' ? 'Verbinden…' : client.status() === 'error' ? 'Fehler' : 'Getrennt' }}
+        {{ ('request.websocket.status.' + client.status()) | i18n }}
       </span>
     </div>
 
@@ -24,36 +24,36 @@
         id="websocket-url">
       </app-variable-input>
       @if (isConnected) {
-        <button type="button" (click)="disconnect()" class="shrink-0 rounded-lg border border-rose-800/70 bg-rose-950/60 px-3 text-xs font-medium text-rose-200 hover:bg-rose-900/70">Trennen</button>
+        <button type="button" (click)="disconnect()" class="shrink-0 rounded-lg border border-rose-800/70 bg-rose-950/60 px-3 text-xs font-medium text-rose-200 hover:bg-rose-900/70">{{ 'request.websocket.disconnect' | i18n }}</button>
       } @else {
         <button type="submit" [disabled]="isSaving() || client.status() === 'connecting'" class="shrink-0 rounded-lg border border-sky-500 bg-sky-600 px-3 text-xs font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50">
-          {{ isSaving() || client.status() === 'connecting' ? 'Verbinden…' : 'Verbinden' }}
+          {{ (isSaving() || client.status() === 'connecting' ? 'request.websocket.status.connecting' : 'request.websocket.connect') | i18n }}
         </button>
       }
     </form>
 
     @if (errorMessage() || client.errorMessage()) {
-      <p role="alert" class="mt-2 text-xs text-rose-300">{{ errorMessage() || client.errorMessage() }}</p>
+      <p role="alert" class="mt-2 text-xs text-rose-300">{{ errorMessage() ? (errorMessage()! | i18n) : client.errorMessage() }}</p>
     }
 
     <details class="mt-3 rounded-lg border border-slate-800 bg-slate-950/40">
-      <summary class="cursor-pointer px-3 py-2 text-xs font-medium text-slate-300">Handshake-Headers</summary>
+      <summary class="cursor-pointer px-3 py-2 text-xs font-medium text-slate-300">{{ 'request.websocket.handshake' | i18n }}</summary>
       <div class="border-t border-slate-800 p-3">
         <app-request-config-headers></app-request-config-headers>
-        <p class="mt-2 text-[10px] text-slate-500">Header-Werte und Variablen werden serverseitig für den Handshake aufgelöst.</p>
+        <p class="mt-2 text-[10px] text-slate-500">{{ 'request.websocket.handshakeHelp' | i18n }}</p>
       </div>
     </details>
   </section>
 
   <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-800/90 bg-slate-900/60 p-3.5 shadow-sm">
     <div class="mb-2 flex items-center justify-between">
-      <h3 class="text-xs font-semibold text-slate-200">Nachrichten</h3>
-      <span class="text-[10px] text-slate-500">Nur Text · maximal 1 MiB je Nachricht</span>
+      <h3 class="text-xs font-semibold text-slate-200">{{ 'request.websocket.messages' | i18n }}</h3>
+      <span class="text-[10px] text-slate-500">{{ 'request.websocket.messagesHelp' | i18n }}</span>
     </div>
 
-    <div class="custom-result-scroll min-h-0 flex-1 space-y-2 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/50 p-2" aria-live="polite" aria-label="WebSocket-Nachrichten">
+    <div class="custom-result-scroll min-h-0 flex-1 space-y-2 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/50 p-2" aria-live="polite" [attr.aria-label]="'request.websocket.messagesLabel' | i18n">
       @if (client.messages().length === 0) {
-        <p class="py-8 text-center text-xs text-slate-500">Noch keine Nachrichten in dieser Verbindung.</p>
+        <p class="py-8 text-center text-xs text-slate-500">{{ 'request.websocket.noMessages' | i18n }}</p>
       }
       @for (entry of client.messages(); track $index) {
         <article class="rounded-md border p-2 font-mono text-xs"
@@ -64,7 +64,7 @@
           [class.border-rose-900/70]="entry.direction === 'error'"
           [class.bg-rose-950/30]="entry.direction === 'error'">
           <div class="mb-1 flex items-center justify-between gap-2 text-[10px] text-slate-400">
-            <span>{{ entry.direction === 'sent' ? 'Gesendet' : entry.direction === 'received' ? 'Empfangen' : 'Fehler' }}</span>
+            <span>{{ (entry.direction === 'sent' ? 'request.websocket.sent' : entry.direction === 'received' ? 'request.websocket.received' : 'request.websocket.status.error') | i18n }}</span>
             <time>{{ entry.time }}</time>
           </div>
           <pre class="whitespace-pre-wrap break-words text-slate-200">{{ entry.message }}</pre>
@@ -78,11 +78,11 @@
         [value]="messageDraft()"
         (valueChange)="messageDraft.set($event)"
         [disabled]="!isConnected"
-        placeholder="Textnachricht; ${env.KEY} und Request-Variablen werden serverseitig aufgelöst"
+        [placeholder]="'request.websocket.messagePlaceholder' | i18n"
         containerClass="min-h-9 rounded-lg bg-slate-950"
         id="websocket-message">
       </app-variable-input>
-      <button type="submit" [disabled]="!isConnected || !messageDraft()" class="shrink-0 rounded-lg border border-sky-500 bg-sky-600 px-3 text-xs font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40">Senden</button>
+      <button type="submit" [disabled]="!isConnected || !messageDraft()" class="shrink-0 rounded-lg border border-sky-500 bg-sky-600 px-3 text-xs font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40">{{ 'request.websocket.send' | i18n }}</button>
     </form>
   </section>
 </div>

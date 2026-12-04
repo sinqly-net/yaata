@@ -3,6 +3,7 @@ import {provideHttpClient} from '@angular/common/http';
 import {HttpTestingController, provideHttpClientTesting} from '@angular/common/http/testing';
 import {vi} from 'vitest';
 import {KafkaRequestService, KafkaConsumeFrame} from './kafka-request.service';
+import {LanguageService} from 'services/language.service';
 
 describe('KafkaRequestService', () => {
   let service: KafkaRequestService;
@@ -55,5 +56,24 @@ describe('KafkaRequestService', () => {
 
     expect(signal.aborted).toBe(true);
     await vi.waitFor(() => expect(cancelled).toBe(true));
+  });
+
+  it('localizes transport failures and preserves server error frames', async () => {
+    const language = TestBed.inject(LanguageService);
+    language.setLanguage('en');
+    try {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(null, {status: 503})).mockResolvedValueOnce(
+        new Response('{"type":"error","message":"Fehler vom Server"}\n', {status: 200}),
+      ));
+      const errors: Error[] = [];
+      service.consume('request-1', null).subscribe({error: error => errors.push(error)});
+      await vi.waitFor(() => expect(errors).toHaveLength(1));
+      expect(errors[0].message).toBe('Kafka consume failed (HTTP 503).');
+      const frames: KafkaConsumeFrame[] = [];
+      await new Promise<void>((resolve, reject) => service.consume('request-1', null).subscribe({next: frame => frames.push(frame), error: reject, complete: resolve}));
+      expect(frames).toEqual([{type: 'error', message: 'Fehler vom Server'}]);
+    } finally {
+      language.setLanguage('de');
+    }
   });
 });

@@ -5,6 +5,7 @@ import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {of, throwError} from 'rxjs';
 import {Workspace} from 'types/Workspace';
 import {WorkspaceMember} from 'types/WorkspaceAccess';
+import {LanguageService} from 'services/language.service';
 
 describe('WorkspaceShareModal', () => {
   let component: WorkspaceShareModal;
@@ -58,6 +59,7 @@ describe('WorkspaceShareModal', () => {
 
     fixture = TestBed.createComponent(WorkspaceShareModal);
     component = fixture.componentInstance;
+    TestBed.inject(LanguageService).setLanguage('de');
     fixture.detectChanges();
   });
 
@@ -89,6 +91,11 @@ describe('WorkspaceShareModal', () => {
     expect(workspaceServiceMock.shareWorkspace).toHaveBeenCalledWith('ws-123', 'newmember@example.com', 'admin');
     expect(component.emailInput()).toBe('');
     expect(component.successMessage()).toContain('newmember@example.com');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Workspace erfolgreich für newmember@example.com freigegeben.');
+    TestBed.inject(LanguageService).setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Workspace successfully shared with newmember@example.com.');
   });
 
   it('should handle share error', () => {
@@ -101,6 +108,9 @@ describe('WorkspaceShareModal', () => {
     component.shareWorkspace();
 
     expect(component.errorMessage()).toBe('User not found');
+    TestBed.inject(LanguageService).setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('User not found');
   });
 
   it('should revoke access and refresh list', () => {

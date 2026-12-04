@@ -5,6 +5,8 @@ import {CollectionTransferService, CollectionImportError} from 'services/collect
 import {Folder} from 'types/Folder';
 import {UUID} from 'types/UUID';
 import {parseCollectionImportJson, parseCurlImport, ParsedCollection, TransferItem} from 'utils/collection-transfer';
+import {I18nPipe} from 'pipes/i18n.pipe';
+import {ImportError, ImportParams} from 'utils/import-diagnostics';
 
 interface FolderOption {
   id: UUID;
@@ -13,7 +15,7 @@ interface FolderOption {
 
 @Component({
   selector: 'app-collection-transfer-modal',
-  imports: [FormsModule],
+  imports: [FormsModule, I18nPipe],
   templateUrl: './collection-transfer-modal.component.html',
 })
 export class CollectionTransferModalComponent {
@@ -32,6 +34,9 @@ export class CollectionTransferModalComponent {
   readonly newFolderName = signal('');
   readonly isLoading = signal(false);
   readonly errorMessage = signal<string | null>(null);
+  readonly errorKey = signal<string | null>(null);
+  readonly errorParams = signal<ImportParams>({});
+  readonly partialImport = signal<{folders: number; requests: number} | null>(null);
 
   readonly requestCount = computed(() => this.countItems(this.parsed()?.items ?? [], 'request'));
   readonly folderCount = computed(() => this.countItems(this.parsed()?.items ?? [], 'folder'));
@@ -50,6 +55,9 @@ export class CollectionTransferModalComponent {
     this.targetFolderId.set(this.availableFolders()[0]?.id ?? null);
     this.newFolderName.set('');
     this.errorMessage.set(null);
+    this.errorKey.set(null);
+    this.errorParams.set({});
+    this.partialImport.set(null);
     this.isLoading.set(false);
     this.isOpen.set(true);
   }
@@ -63,6 +71,9 @@ export class CollectionTransferModalComponent {
     this.source.set(source);
     this.parsed.set(null);
     this.errorMessage.set(null);
+    this.errorKey.set(null);
+    this.errorParams.set({});
+    this.partialImport.set(null);
   }
 
   async onFileSelected(event: Event): Promise<void> {
@@ -71,16 +82,22 @@ export class CollectionTransferModalComponent {
     this.fileName.set(file.name);
     this.parsed.set(null);
     this.errorMessage.set(null);
+    this.errorKey.set(null);
+    this.errorParams.set({});
+    this.partialImport.set(null);
     try {
       this.fileText.set(await file.text());
     } catch {
       this.fileText.set('');
-      this.errorMessage.set('Die ausgewählte Datei konnte nicht gelesen werden.');
+      this.errorKey.set('collection.transfer.readFileError');
     }
   }
 
   parseInput(): void {
     this.errorMessage.set(null);
+    this.errorKey.set(null);
+    this.errorParams.set({});
+    this.partialImport.set(null);
     try {
       const parsed = this.source() === 'curl'
         ? parseCurlImport(this.curlText())
@@ -90,7 +107,11 @@ export class CollectionTransferModalComponent {
       this.destination.set(parsed.sourceFormat === 'yaata' ? 'collection' : 'new');
     } catch (error) {
       this.parsed.set(null);
-      this.errorMessage.set(error instanceof Error ? error.message : 'Die Importdaten konnten nicht gelesen werden.');
+      if (error instanceof ImportError) {
+        this.errorKey.set(error.key);
+        this.errorParams.set(error.params);
+      } else if (error instanceof Error) this.errorMessage.set(error.message);
+      else this.errorKey.set('collection.transfer.parseError');
     }
   }
 
@@ -98,12 +119,16 @@ export class CollectionTransferModalComponent {
     const parsed = this.parsed();
     const collectionId = this.globalSelectionStore.selectedCollection?.()?.id;
     if (!parsed || !collectionId) return;
+    this.errorMessage.set(null);
+    this.errorKey.set(null);
+    this.errorParams.set({});
+    this.partialImport.set(null);
     if (this.destination() === 'existing' && !this.targetFolderId()) {
-      this.errorMessage.set('Bitte wähle einen Zielordner aus.');
+      this.errorKey.set('collection.common.selectTargetFolder');
       return;
     }
     if (this.destination() === 'new' && !this.newFolderName().trim()) {
-      this.errorMessage.set('Bitte gib einen Namen für den Importordner ein.');
+      this.errorKey.set('collection.transfer.folderNameRequired');
       return;
     }
 
@@ -125,10 +150,9 @@ export class CollectionTransferModalComponent {
       const originalError = error instanceof CollectionImportError ? error.originalError : error;
       const detail = (originalError as {error?: {detail?: string}; message?: string} | null)?.error?.detail
         ?? (originalError as {message?: string} | null)?.message;
-      const partialMessage = completed.folders || completed.requests
-        ? ` Bereits gespeichert: ${completed.folders} Ordner und ${completed.requests} Anfragen.`
-        : '';
-      this.errorMessage.set(`Der Import ist fehlgeschlagen.${partialMessage}${detail ? ` ${detail}` : ''}`);
+      this.errorKey.set('collection.transfer.importFailed');
+      this.partialImport.set(completed.folders || completed.requests ? completed : null);
+      this.errorMessage.set(detail ?? null);
     } finally {
       this.isLoading.set(false);
     }

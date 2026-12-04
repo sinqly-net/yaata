@@ -1,11 +1,13 @@
 import {Component, computed, model} from '@angular/core';
 import {KeyValueListItem} from 'components/key-value-list/key-value-list-item/key-value-list-item';
 import {IKeyValue} from 'types/KeyValue';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 @Component({
   selector: 'app-key-value-list',
   imports: [
-    KeyValueListItem
+    KeyValueListItem,
+    I18nPipe
   ],
   templateUrl: './key-value-list.html',
   styleUrl: './key-value-list.scss',

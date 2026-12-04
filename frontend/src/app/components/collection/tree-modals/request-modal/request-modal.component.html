@@ -16,7 +16,7 @@
             </svg>
           </div>
           <h3 class="text-sm font-semibold text-white tracking-wide">
-            {{ mode() === 'create' ? 'Neue Anfrage erstellen' : 'Anfrage umbenennen' }}
+            {{ (mode() === 'create' ? 'collection.request.create' : 'collection.request.rename') | i18n }}
           </h3>
         </div>
         <button
@@ -32,24 +32,24 @@
 
       <!-- Form Body -->
       <form (ngSubmit)="onSubmit()" class="p-5 space-y-4">
-        @if (errorMessage()) {
+        @if (errorMessage() || errorKey()) {
           <div class="p-3 bg-rose-950/60 border border-rose-800/60 text-rose-300 text-xs rounded-lg flex items-center gap-2">
             <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 20 20">
               <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
             </svg>
-            <span>{{ errorMessage() }}</span>
+            <span>@if (errorKey(); as key) { {{ key | i18n }} } @else { {{ errorMessage() }} }</span>
           </div>
         }
 
         <!-- Name -->
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Name der Anfrage</label>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">{{ 'collection.request.name' | i18n }}</label>
           <input
             type="text"
             [ngModel]="name()"
             (ngModelChange)="name.set($event)"
             name="requestName"
-            placeholder="z.B. Get User Profile"
+            [placeholder]="'collection.request.namePlaceholder' | i18n"
             class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors"
             required
             autofocus
@@ -60,7 +60,7 @@
           <!-- Protocol & Target Folder Grid -->
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label for="requestType" class="block text-xs font-medium text-slate-300 mb-1.5">Protokoll</label>
+              <label for="requestType" class="block text-xs font-medium text-slate-300 mb-1.5">{{ 'collection.request.protocol' | i18n }}</label>
               <select
                 id="requestType"
                 [ngModel]="requestType()"
@@ -76,7 +76,7 @@
 
             @if (availableFolders().length > 1) {
               <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1.5">Zielordner</label>
+                <label class="block text-xs font-medium text-slate-300 mb-1.5">{{ 'collection.request.targetFolder' | i18n }}</label>
                 <select
                   [ngModel]="folderId()"
                   (ngModelChange)="folderId.set($event)"
@@ -93,7 +93,7 @@
 
           @if (requestType() === 'http') {
             <div>
-              <label class="block text-xs font-medium text-slate-300 mb-1.5">Methode</label>
+              <label class="block text-xs font-medium text-slate-300 mb-1.5">{{ 'collection.request.method' | i18n }}</label>
               <div class="h-9">
                 <app-method-select
                   [method]="method()"
@@ -106,12 +106,12 @@
           }
 
           @if (requestType() === 'kafka') {
-            <p class="rounded-lg border border-orange-900/70 bg-orange-950/30 p-3 text-xs text-orange-200">Brokeradressen, Sicherheit, Topic und Nachricht konfigurierst du nach dem Erstellen in der Kafka-Anfrage.</p>
+            <p class="rounded-lg border border-orange-900/70 bg-orange-950/30 p-3 text-xs text-orange-200">{{ 'collection.request.kafkaHelp' | i18n }}</p>
           } @else if (requestType() === 'mqtt') {
-            <p class="rounded-lg border border-cyan-900/70 bg-cyan-950/30 p-3 text-xs text-cyan-200">Broker, Topic, TLS und Nachrichten konfigurierst du nach dem Erstellen in der MQTT-Anfrage.</p>
+            <p class="rounded-lg border border-cyan-900/70 bg-cyan-950/30 p-3 text-xs text-cyan-200">{{ 'collection.request.mqttHelp' | i18n }}</p>
           } @else {
             <div>
-              <label class="block text-xs font-medium text-slate-300 mb-1.5">URL (optional)</label>
+              <label class="block text-xs font-medium text-slate-300 mb-1.5">{{ 'collection.request.urlOptional' | i18n }}</label>
               <input
                 type="text"
                 [ngModel]="url()"
@@ -131,7 +131,7 @@
             (click)="close()"
             class="px-3.5 py-1.5 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors cursor-pointer"
           >
-            Abbrechen
+            {{ 'collection.common.cancel' | i18n }}
           </button>
           <button
             type="submit"
@@ -143,9 +143,9 @@
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>
-              <span>Speichern...</span>
+              <span>{{ 'collection.common.saving' | i18n }}</span>
             } @else {
-              <span>{{ mode() === 'create' ? 'Anfrage anlegen' : 'Umbenennen' }}</span>
+              <span>{{ (mode() === 'create' ? 'collection.request.submit' : 'collection.common.rename') | i18n }}</span>
             }
           </button>
         </div>

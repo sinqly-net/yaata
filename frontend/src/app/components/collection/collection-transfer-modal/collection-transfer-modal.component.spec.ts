@@ -3,6 +3,7 @@ import {signal} from '@angular/core';
 import {CollectionTransferModalComponent} from './collection-transfer-modal.component';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {CollectionTransferService, CollectionImportError} from 'services/collection-transfer.service';
+import {LanguageService} from 'services/language.service';
 
 describe('CollectionTransferModalComponent', () => {
   let fixture: ComponentFixture<CollectionTransferModalComponent>;
@@ -62,6 +63,30 @@ describe('CollectionTransferModalComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('YAATA-Collection v1');
   });
 
+  it('updates parser errors and warnings when changing languages', () => {
+    const language = TestBed.inject(LanguageService);
+    component.open();
+    component.setSource('file');
+    component.fileText.set('{');
+    component.parseInput();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('kein gültiges JSON');
+
+    language.setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('valid JSON');
+
+    component.fileText.set(JSON.stringify({info: {}, item: [{name: 'Custom', request: {method: 'CUSTOM', url: 'https://example.test'}}]}));
+    component.parseInput();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('CUSTOM');
+    expect(fixture.nativeElement.textContent).toContain('not supported');
+
+    language.setLanguage('de');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('wird nicht unterstützt');
+  });
+
   it('imports into the selected collection and refreshes the workspace state', async () => {
     component.open();
     component.curlText.set("curl 'https://api.example.test/users'");
@@ -93,8 +118,12 @@ describe('CollectionTransferModalComponent', () => {
 
     await component.importItems();
 
-    expect(component.errorMessage()).toContain('Bereits gespeichert: 1 Ordner und 2 Anfragen');
-    expect(component.errorMessage()).toContain('No permission');
+    expect(component.errorKey()).toBe('collection.transfer.importFailed');
+    expect(component.partialImport()).toEqual({folders: 1, requests: 2});
+    expect(component.errorMessage()).toBe('No permission');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Bereits gespeichert: 1 Ordner und 2 Anfragen');
+    expect(fixture.nativeElement.textContent).toContain('No permission');
     expect(store.reloadWorkspaces).toHaveBeenCalledWith('collection-1');
     expect(component.isOpen()).toBe(true);
   });

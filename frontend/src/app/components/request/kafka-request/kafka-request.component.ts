@@ -8,6 +8,9 @@ import {RequestService} from 'services/request.service';
 import {KafkaRequestConfig, KafkaSecurityProtocol, KafkaSaslMechanism} from 'types/Request';
 import {UUID} from 'types/UUID';
 import {VariableInputComponent} from 'components/variable-input/variable-input.component';
+import {I18nPipe} from 'pipes/i18n.pipe';
+
+class LocalKafkaError extends Error {}
 
 type KafkaMessage = Extract<KafkaConsumeFrame, {type: 'message'}>;
 type KafkaStatus = 'idle' | 'saving' | 'publishing' | 'starting' | 'running' | 'ended' | 'stopped' | 'error';
@@ -29,7 +32,7 @@ const MAX_MESSAGE_TEXT = 2 * 1024 * 1024;
 
 @Component({
   selector: 'app-kafka-request',
-  imports: [FormsModule, VariableInputComponent],
+  imports: [FormsModule, VariableInputComponent, I18nPipe],
   templateUrl: './kafka-request.component.html',
 })
 export class KafkaRequestComponent implements OnDestroy {
@@ -44,6 +47,7 @@ export class KafkaRequestComponent implements OnDestroy {
   messagesTruncated = signal(false);
   status = signal<KafkaStatus>('idle');
   errorMessage = signal<string | null>(null);
+  errorIsTranslationKey = signal(false);
   publishResult = signal<KafkaPublishResult | null>(null);
   isSaving = signal(false);
 
@@ -138,7 +142,7 @@ export class KafkaRequestComponent implements OnDestroy {
       await this.persistConfiguration();
       this.status.set('idle');
     } catch (error) {
-      this.showError(error, 'Kafka-Einstellungen konnten nicht gespeichert werden.');
+      this.showError(error, 'request.kafka.errors.save');
     }
   }
 
@@ -152,7 +156,7 @@ export class KafkaRequestComponent implements OnDestroy {
       this.publishResult.set(result);
       this.status.set('ended');
     } catch (error) {
-      this.showError(error, 'Kafka-Nachricht konnte nicht veröffentlicht werden.');
+      this.showError(error, 'request.kafka.errors.publish');
     }
   }
 
@@ -170,7 +174,7 @@ export class KafkaRequestComponent implements OnDestroy {
       this.consumeSubscription = this.kafkaService.consume(requestId, this.environmentSelection.selectedEnvironmentId()).subscribe({
         next: frame => this.handleConsumeFrame(frame),
         error: error => {
-          this.showError(error, 'Kafka-Stream ist fehlgeschlagen.');
+          this.showError(error, 'request.kafka.errors.stream');
           this.consumeSubscription = null;
         },
         complete: () => {
@@ -179,7 +183,7 @@ export class KafkaRequestComponent implements OnDestroy {
         },
       });
     } catch (error) {
-      this.showError(error, 'Kafka-Consumer konnte nicht gestartet werden.');
+      this.showError(error, 'request.kafka.errors.start');
     }
   }
 
@@ -194,10 +198,10 @@ export class KafkaRequestComponent implements OnDestroy {
 
   private async persistConfiguration(): Promise<UUID> {
     const requestId = this.requestStore.id();
-    if (!requestId) throw new Error('Bitte speichere die Kafka-Anfrage zuerst.');
+    if (!requestId) throw new LocalKafkaError('request.kafka.errors.request');
     const configuration = {...this.configuration(), payload: this.payloadText()};
-    if (!configuration.broker.trim()) throw new Error('Bitte gib mindestens eine Kafka-Brokeradresse als host:port an.');
-    if (!configuration.topic.trim()) throw new Error('Bitte gib ein Kafka-Topic an.');
+    if (!configuration.broker.trim()) throw new LocalKafkaError('request.kafka.errors.broker');
+    if (!configuration.topic.trim()) throw new LocalKafkaError('request.kafka.errors.topic');
 
     this.isSaving.set(true);
     try {
@@ -222,6 +226,7 @@ export class KafkaRequestComponent implements OnDestroy {
       this.messages.set(messages);
     } else if (frame.type === 'error') {
       this.status.set('error');
+      this.errorIsTranslationKey.set(false);
       this.errorMessage.set(frame.message);
     } else if (frame.type === 'end' && this.status() !== 'error') {
       this.status.set('ended');
@@ -239,9 +244,9 @@ export class KafkaRequestComponent implements OnDestroy {
 
   private showError(error: unknown, fallback: string) {
     const message = (error as {error?: {detail?: string}; message?: string})?.error?.detail
-      || (error as {message?: string})?.message
-      || fallback;
-    this.errorMessage.set(message);
+      || (error as {message?: string})?.message;
+    this.errorIsTranslationKey.set(error instanceof LocalKafkaError || !message);
+    this.errorMessage.set(message || fallback);
     this.status.set('error');
   }
 }

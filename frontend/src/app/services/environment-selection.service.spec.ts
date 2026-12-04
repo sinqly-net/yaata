@@ -6,6 +6,7 @@ import {CollectionService} from 'services/collection.service';
 import {of, Subject, throwError} from 'rxjs';
 import {Observable} from 'rxjs';
 import {CollectionEnvironment} from 'types/CollectionEnvironment';
+import {TranslateService} from '@ngx-translate/core';
 
 describe('EnvironmentSelectionService', () => {
   const collectionId = 'environment-service-test';
@@ -91,5 +92,14 @@ describe('EnvironmentSelectionService', () => {
     expect(service.errorMessage()).toContain('nicht geladen');
     expect(service.environments()).toEqual([]);
     expect(mockStorage.getItem(`yaata_collection_environment_${collectionId}`)).toBe(firstEnvironment.id);
+  });
+
+  it('initializes the saved language without replacing the existing catalog', () => {
+    storage.set('yaata-language', 'en');
+    collectionService.getEnvironments.mockReturnValue(throwError(() => new Error('offline')));
+    const service = TestBed.inject(EnvironmentSelectionService);
+    service.selectCollection(collectionId);
+    expect(service.errorMessage()).toBe('Environments could not be loaded.');
+    expect(TestBed.inject(TranslateService).instant('common.entries.add')).toBe('Add entry');
   });
 });

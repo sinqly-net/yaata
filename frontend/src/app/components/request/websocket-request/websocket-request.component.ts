@@ -8,10 +8,11 @@ import {WebSocketRequestClientService} from 'services/websocket-request-client.s
 import {VariableInputComponent} from 'components/variable-input/variable-input.component';
 import {RequestConfigHeaders} from 'components/request/request-config/headers/request-config-headers.component';
 import {UUID} from 'types/UUID';
+import {I18nPipe} from 'pipes/i18n.pipe';
 
 @Component({
   selector: 'app-websocket-request',
-  imports: [FormsModule, VariableInputComponent, RequestConfigHeaders],
+  imports: [FormsModule, VariableInputComponent, RequestConfigHeaders, I18nPipe],
   providers: [WebSocketRequestClientService],
   templateUrl: './websocket-request.component.html',
 })
@@ -45,7 +46,7 @@ export class WebSocketRequestComponent implements OnDestroy {
     const requestId = this.requestStore.id() as UUID;
     if (!requestId || this.client.status() === 'connecting' || this.isConnected) return;
     if (!this.requestStore.url().trim()) {
-      this.errorMessage.set('Bitte gib eine WebSocket-URL ein.');
+      this.errorMessage.set('request.websocket.errors.url');
       return;
     }
 
@@ -60,7 +61,7 @@ export class WebSocketRequestComponent implements OnDestroy {
       this.requestStore.update(updatedRequest);
       this.client.connect(requestId, this.environmentSelection.selectedEnvironmentId());
     } catch {
-      this.errorMessage.set('Die WebSocket-Konfiguration konnte nicht gespeichert werden.');
+      this.errorMessage.set('request.websocket.errors.save');
     } finally {
       this.isSaving.set(false);
     }

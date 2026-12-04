@@ -270,6 +270,56 @@ describe('collection transfer formats', () => {
     });
   });
 
+  it('round-trips MQTT settings and keeps credentials as personal environment references', () => {
+    const mqttConfig = {
+      host: 'mqtt.example.test', port: 8883, topic: 'events/created', action: 'publish' as const,
+      payload: '{"id":"${env.ID}"}', qos: 0 as const, tls: true,
+      username: '${env.MQTT_USER}', password: '${env.MQTT_PASSWORD}',
+    };
+    const collection: Collection = {
+      id: 'mqtt-collection',
+      name: 'MQTT',
+      created_at: new Date(),
+      folders: [{
+        id: 'mqtt-folder', name: 'Events', created_at: new Date(), folders: [],
+        requests: [{
+          id: 'mqtt-request', name: 'Publish event', method: 'GET', request_type: 'mqtt', url: '',
+          headers: [], query_params: [], body: null, mqtt_config: mqttConfig, created_at: new Date(),
+        }],
+      }],
+    };
+
+    const exported = exportCollectionAsYaata(collection);
+    const imported = parseCollectionImportJson(JSON.stringify(exported));
+
+    expect(exported).toMatchObject({collection: {folders: [{requests: [{request_type: 'mqtt', mqtt_config: mqttConfig}]}]}});
+    expect(imported.items[0]).toMatchObject({
+      type: 'folder',
+      items: [{type: 'request', request: {request_type: 'mqtt', mqtt_config: mqttConfig}}],
+    });
+  });
+
+  it('rejects MQTT exports containing plaintext credentials or invalid ports', () => {
+    const makeExport = (config: Record<string, unknown>) => ({
+      format: 'yaata.collection',
+      version: 1,
+      collection: {name: 'Invalid MQTT', folders: [{
+        name: 'Events', folders: [], requests: [{
+          name: 'Publish', method: 'GET', request_type: 'mqtt', url: '', headers: [], query_params: [], body: null,
+          mqtt_config: config,
+        }],
+      }]},
+    });
+
+    const baseConfig = {host: 'localhost', port: 1883, topic: 'events', action: 'publish', payload: '', qos: 0, tls: true};
+    expect(() => parseCollectionImportJson(JSON.stringify(makeExport({
+      ...baseConfig, username: 'secret-user', password: 'secret-password',
+    })))).toThrow('ungültige Credentials');
+    expect(() => parseCollectionImportJson(JSON.stringify(makeExport({
+      ...baseConfig, port: 70000, username: null, password: null,
+    })))).toThrow('ungültige Konfigurationsfelder');
+  });
+
   it('imports legacy YAATA Kafka configs with plaintext defaults', () => {
     const parsed = parseCollectionImportJson(JSON.stringify({
       format: 'yaata.collection',

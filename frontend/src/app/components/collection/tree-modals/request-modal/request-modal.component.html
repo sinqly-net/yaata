@@ -70,6 +70,7 @@
                 <option value="http">HTTP</option>
                 <option value="websocket">WebSocket</option>
                 <option value="kafka">Kafka</option>
+                <option value="mqtt">MQTT</option>
               </select>
             </div>
 
@@ -106,6 +107,8 @@
 
           @if (requestType() === 'kafka') {
             <p class="rounded-lg border border-orange-900/70 bg-orange-950/30 p-3 text-xs text-orange-200">Brokeradressen, Sicherheit, Topic und Nachricht konfigurierst du nach dem Erstellen in der Kafka-Anfrage.</p>
+          } @else if (requestType() === 'mqtt') {
+            <p class="rounded-lg border border-cyan-900/70 bg-cyan-950/30 p-3 text-xs text-cyan-200">Broker, Topic, TLS und Nachrichten konfigurierst du nach dem Erstellen in der MQTT-Anfrage.</p>
           } @else {
             <div>
               <label class="block text-xs font-medium text-slate-300 mb-1.5">URL (optional)</label>

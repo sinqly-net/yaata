@@ -64,6 +64,7 @@ async def create_request(
         body=dto.body,
         request_type=dto.request_type.value,
         kafka_config=dto.kafka_config.model_dump(mode="json") if dto.kafka_config else None,
+        mqtt_config=dto.mqtt_config.model_dump(mode="json") if dto.mqtt_config else None,
         folder_id=dto.folder_id,
         created_at=datetime.now(),
         updated_at=datetime.now()
@@ -159,6 +160,8 @@ async def update_request(
         db_req.body = dto.body
     if getattr(dto, "kafka_config", None) is not None:
         db_req.kafka_config = dto.kafka_config.model_dump(mode="json")
+    if getattr(dto, "mqtt_config", None) is not None:
+        db_req.mqtt_config = dto.mqtt_config.model_dump(mode="json")
     if hasattr(dto, 'folder_id') and dto.folder_id is not None:
         folder = await db.get(Folder, dto.folder_id)
         if not folder:
@@ -196,6 +199,7 @@ async def duplicate_request(
         body=orig.body,
         request_type=orig.request_type or "http",
         kafka_config=orig.kafka_config,
+        mqtt_config=orig.mqtt_config,
         folder_id=orig.folder_id,
         created_at=datetime.now(),
         updated_at=datetime.now()

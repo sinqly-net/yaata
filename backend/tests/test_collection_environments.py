@@ -4,6 +4,8 @@ from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 from models.collection import Collection
 from models.collection_environment import CollectionEnvironment
 from models.request import Request
@@ -44,6 +46,38 @@ class TestCollectionEnvironments(unittest.IsolatedAsyncioTestCase):
         result.scalars.return_value.all.return_value = rows
         result.scalar_one_or_none.return_value = rows[0] if rows else None
         return result
+
+    def test_user_foreign_key_resolves_and_environment_can_be_committed(self):
+        user_foreign_key = next(iter(CollectionEnvironment.__table__.c.user_id.foreign_keys))
+        self.assertIs(user_foreign_key.column, User.__table__.c.id)
+
+        engine = create_engine("sqlite://")
+        try:
+            with engine.begin() as connection:
+                connection.exec_driver_sql(
+                    """
+                    CREATE TABLE collection_environment (
+                        id CHAR(32) PRIMARY KEY NOT NULL,
+                        created_at DATETIME NOT NULL,
+                        updated_at DATETIME,
+                        collection_id CHAR(32) NOT NULL,
+                        user_id CHAR(32) NOT NULL,
+                        name VARCHAR NOT NULL,
+                        variables TEXT NOT NULL
+                    )
+                    """
+                )
+
+            with Session(engine) as session:
+                session.add(CollectionEnvironment(
+                    collection_id=self.collection_id,
+                    user_id=self.user.id,
+                    name="Personal",
+                    variables="{}",
+                ))
+                session.commit()
+        finally:
+            engine.dispose()
 
     async def test_updates_only_the_current_users_environments(self):
         environment_id = uuid.uuid4()

@@ -2,7 +2,7 @@ import {inject, Injectable} from '@angular/core';
 import {HttpClient} from '@angular/common/http';
 import {Observable} from 'rxjs';
 import {environment} from 'root/environments/environment';
-import {KafkaRequestConfig, Request, RequestType} from 'types/Request';
+import {KafkaRequestConfig, MqttRequestConfig, Request, RequestType} from 'types/Request';
 import {UUID} from 'types/UUID';
 
 export interface CreateRequestPayload {
@@ -15,6 +15,7 @@ export interface CreateRequestPayload {
   query_params?: any[];
   body?: any;
   kafka_config?: KafkaRequestConfig | null;
+  mqtt_config?: MqttRequestConfig | null;
 }
 
 export interface UpdateRequestPayload {
@@ -27,6 +28,7 @@ export interface UpdateRequestPayload {
   body?: any;
   folder_id?: UUID;
   kafka_config?: KafkaRequestConfig | null;
+  mqtt_config?: MqttRequestConfig | null;
 }
 
 @Injectable({

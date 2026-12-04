@@ -107,6 +107,26 @@ describe('RequestModalComponent', () => {
     });
   });
 
+  it('creates an MQTT request with an empty saved configuration', () => {
+    vi.spyOn(requestService, 'createRequest').mockReturnValue(of({} as Request));
+    component.openCreate('f-1' as UUID, [{id: 'f-1' as UUID, name: 'Folder 1'}]);
+    component.name.set('Messages');
+    component.requestType.set('mqtt');
+
+    component.onSubmit();
+
+    expect(requestService.createRequest).toHaveBeenCalledWith({
+      name: 'Messages',
+      folder_id: 'f-1' as UUID,
+      method: 'GET',
+      request_type: 'mqtt',
+      url: '',
+      mqtt_config: {
+        host: '', port: 1883, topic: '', action: 'publish', payload: '', qos: 0, tls: false, username: null, password: null,
+      },
+    });
+  });
+
   it('should open in rename mode and submit rename', () => {
     const existing: Request = {
       id: 'r-1' as UUID,

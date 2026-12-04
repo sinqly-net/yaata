@@ -39,6 +39,7 @@ const initialState: CurrentRequestState = {
   headers: [],
   method: 'GET',
   request_type: 'http',
+  mqtt_config: null,
   history: [],
   isExecuting: false,
   result: null,

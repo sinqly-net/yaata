@@ -14,6 +14,7 @@ class Request(BaseTableEntity):
     url = Column(String, nullable=True)
     body = Column(JSON, nullable=True)
     kafka_config = Column(JSONB, nullable=True)
+    mqtt_config = Column(JSONB, nullable=True)
     query_params = Column(JSON, nullable=True)
     headers = Column(JSON, nullable=True)
     method = Column(String, default=HttpMethod.GET.value, nullable=False)  # enum HttpMethod

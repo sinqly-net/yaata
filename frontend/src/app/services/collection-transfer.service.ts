@@ -79,6 +79,7 @@ export class CollectionTransferService {
         method: item.request.method,
         request_type: item.request.request_type ?? 'http',
         ...(item.request.kafka_config ? {kafka_config: item.request.kafka_config} : {}),
+        ...(item.request.mqtt_config ? {mqtt_config: item.request.mqtt_config} : {}),
         url: item.request.url,
         headers: item.request.headers,
         query_params: item.request.query_params,

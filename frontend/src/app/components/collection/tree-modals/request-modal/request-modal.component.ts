@@ -2,7 +2,7 @@ import {Component, inject, output, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {RequestService} from 'services/request.service';
 import {UUID} from 'types/UUID';
-import {KafkaRequestConfig, Request, RequestMethode, RequestType} from 'types/Request';
+import {KafkaRequestConfig, MqttRequestConfig, Request, RequestMethode, RequestType} from 'types/Request';
 import {MethodSelectComponent} from 'components/method-select/method-select.component';
 
 @Component({
@@ -26,6 +26,9 @@ export class RequestModalComponent {
     broker: '', topic: '', action: 'publish', consumer_group: '', offset: 'latest', payload: '',
     security_protocol: 'PLAINTEXT', sasl_mechanism: null, sasl_plain_username: null, sasl_plain_password: null,
   });
+  mqttConfig = signal<MqttRequestConfig>({
+    host: '', port: 1883, topic: '', action: 'publish', payload: '', qos: 0, tls: false, username: null, password: null,
+  });
   folderId = signal<UUID | null>(null);
   availableFolders = signal<Array<{ id: UUID; name: string }>>([]);
 
@@ -44,6 +47,9 @@ export class RequestModalComponent {
     this.kafkaConfig.set({
       broker: '', topic: '', action: 'publish', consumer_group: '', offset: 'latest', payload: '',
       security_protocol: 'PLAINTEXT', sasl_mechanism: null, sasl_plain_username: null, sasl_plain_password: null,
+    });
+    this.mqttConfig.set({
+      host: '', port: 1883, topic: '', action: 'publish', payload: '', qos: 0, tls: false, username: null, password: null,
     });
     this.folderId.set(folderId);
     this.availableFolders.set(folders);
@@ -97,6 +103,7 @@ export class RequestModalComponent {
         request_type: this.requestType(),
         url: this.url().trim(),
         ...(this.requestType() === 'kafka' ? {kafka_config: this.kafkaConfig()} : {}),
+        ...(this.requestType() === 'mqtt' ? {mqtt_config: this.mqttConfig()} : {}),
       }).subscribe({
         next: (created) => {
           this.isLoading.set(false);

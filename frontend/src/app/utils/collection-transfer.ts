@@ -1,7 +1,7 @@
 import {Collection} from 'types/Collection';
 import {Folder} from 'types/Folder';
 import {IKeyValue} from 'types/KeyValue';
-import {KafkaRequestConfig, Request, RequestMethodes, RequestType, RequestTypes} from 'types/Request';
+import {KafkaRequestConfig, MqttRequestConfig, Request, RequestMethodes, RequestType, RequestTypes} from 'types/Request';
 
 export interface TransferRequest {
   name: string;
@@ -12,6 +12,7 @@ export interface TransferRequest {
   query_params: IKeyValue[];
   body: unknown;
   kafka_config?: KafkaRequestConfig;
+  mqtt_config?: MqttRequestConfig;
 }
 
 export type TransferItem =
@@ -530,6 +531,7 @@ function parseYaataRequest(value: unknown): TransferItem {
     throw new Error('Die YAATA-Collection enthält eine Anfrage mit ungültigen oder fehlenden Feldern.');
   }
   let kafkaConfig: KafkaRequestConfig | undefined;
+  let mqttConfig: MqttRequestConfig | undefined;
   if (requestType === 'kafka') {
     const rawConfig = request['kafka_config'];
     if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
@@ -570,6 +572,44 @@ function parseYaataRequest(value: unknown): TransferItem {
       sasl_plain_password: saslPassword as KafkaRequestConfig['sasl_plain_password'],
     };
   }
+  if (requestType === 'mqtt') {
+    const rawConfig = request['mqtt_config'];
+    if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
+      throw new Error('Die YAATA-MQTT-Anfrage enthält keine gültige MQTT-Konfiguration.');
+    }
+    const config = rawConfig as Record<string, unknown>;
+    const username = config['username'] ?? null;
+    const password = config['password'] ?? null;
+    const credentialReference = /^\$\{env\.[A-Za-z_][A-Za-z0-9_]*}$/;
+    if (typeof config['host'] !== 'string'
+      || typeof config['port'] !== 'number' || !Number.isInteger(config['port']) || config['port'] < 1 || config['port'] > 65535
+      || typeof config['topic'] !== 'string'
+      || !['publish', 'subscribe'].includes(String(config['action']))
+      || typeof config['payload'] !== 'string'
+      || config['qos'] !== 0
+      || typeof config['tls'] !== 'boolean'
+      || !(username === null || typeof username === 'string')
+      || !(password === null || typeof password === 'string')) {
+      throw new Error('Die YAATA-MQTT-Anfrage enthält ungültige Konfigurationsfelder.');
+    }
+    if (!!username !== !!password
+      || (username !== null && !credentialReference.test(username as string))
+      || (password !== null && !credentialReference.test(password as string))
+      || (!!username && !config['tls'])) {
+      throw new Error('Die YAATA-MQTT-Anfrage enthält ungültige Credentials; erlaubt sind Environment-Referenzen mit TLS.');
+    }
+    mqttConfig = {
+      host: config['host'],
+      port: config['port'],
+      topic: config['topic'],
+      action: config['action'] as MqttRequestConfig['action'],
+      payload: config['payload'],
+      qos: 0,
+      tls: config['tls'],
+      username: username as MqttRequestConfig['username'],
+      password: password as MqttRequestConfig['password'],
+    };
+  }
   const parseKeyValues = (entries: unknown[]): IKeyValue[] => entries.map(entry => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       throw new Error('Die YAATA-Collection enthält einen ungültigen Header oder Parameter.');
@@ -595,6 +635,7 @@ function parseYaataRequest(value: unknown): TransferItem {
       query_params: parseKeyValues(request['query_params']),
       body: request['body'] ?? null,
       ...(kafkaConfig ? {kafka_config: kafkaConfig} : {}),
+      ...(mqttConfig ? {mqtt_config: mqttConfig} : {}),
     },
   };
 }
@@ -658,6 +699,7 @@ export function exportCollectionAsYaata(collection: Collection): Record<string, 
       query_params: (request.query_params ?? []).map(parameter => ({...parameter})),
       body: request.body === undefined ? null : request.body,
       ...(request.request_type === 'kafka' && request.kafka_config ? {kafka_config: request.kafka_config} : {}),
+      ...(request.request_type === 'mqtt' && request.mqtt_config ? {mqtt_config: request.mqtt_config} : {}),
     })),
   });
   return {

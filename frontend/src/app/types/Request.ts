@@ -5,7 +5,7 @@ import {UUID} from 'types/UUID';
 
 export const RequestMethodes = ['GET', 'PUT', 'POST', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS', 'TRACE', 'CONNECT'] as const
 export type RequestMethode = typeof RequestMethodes[number]
-export const RequestTypes = ['http', 'websocket', 'kafka'] as const
+export const RequestTypes = ['http', 'websocket', 'kafka', 'mqtt'] as const
 export type RequestType = typeof RequestTypes[number]
 
 export type KafkaSecurityProtocol = 'PLAINTEXT' | 'SSL' | 'SASL_PLAINTEXT' | 'SASL_SSL'
@@ -22,6 +22,18 @@ export interface KafkaRequestConfig {
   sasl_mechanism: KafkaSaslMechanism | null;
   sasl_plain_username: string | null;
   sasl_plain_password: string | null;
+}
+
+export interface MqttRequestConfig {
+  host: string;
+  port: number;
+  topic: string;
+  action: 'publish' | 'subscribe';
+  payload: string;
+  qos: 0;
+  tls: boolean;
+  username: string | null;
+  password: string | null;
 }
 
 // Base for FE result when a call is made and the history that is stored in the DB
@@ -50,6 +62,7 @@ export interface Request extends Base {
   sort_order?: number | null;
   request_type?: RequestType;
   kafka_config?: KafkaRequestConfig | null;
+  mqtt_config?: MqttRequestConfig | null;
   name: string;
   url: string;
   body: any;

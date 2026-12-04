@@ -69,6 +69,16 @@ describe('RequestItem', () => {
     expect(compiled.querySelector('[aria-label="WebSocket-Anfrage"]')).not.toBeNull();
   });
 
+  it('marks MQTT requests with an accessible protocol badge instead of an HTTP method', () => {
+    componentRef.setInput('request', {...mockRequest, request_type: 'mqtt'});
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).toContain('MQTT');
+    expect(compiled.textContent).not.toContain('GET');
+    expect(compiled.querySelector('[aria-label="MQTT-Anfrage"]')).not.toBeNull();
+  });
+
   it('should expose the request row as a draggable source', () => {
     const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
 

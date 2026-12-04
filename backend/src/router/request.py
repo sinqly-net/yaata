@@ -3,7 +3,9 @@ from datetime import datetime
 from typing import List, Union
 from uuid import UUID
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +22,16 @@ from utils.current_user import get_current_user
 from utils.workspace_permissions import require_folder_access
 
 router = APIRouter(prefix="/request", tags=["REQUEST"])
+
+
+class RequestStreamingResponse(StreamingResponse):
+    async def stream_response(self, send):
+        try:
+            await super().stream_response(send)
+        finally:
+            # Starlette can stop while the generator is suspended at a yield.
+            with anyio.CancelScope(shield=True):
+                await self.body_iterator.aclose()
 
 
 @router.post("", response_model=RequestDTO)
@@ -71,6 +83,20 @@ async def execute_request(
     Executes an HTTP request securely from the backend and persists results & snapshot in DB.
     """
     return await RequestExecutionService.execute_request(dto, db, user.id)
+
+
+@router.post("/execute/stream")
+async def execute_request_stream(
+    dto: RequestExecuteDTO,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    stream = await RequestExecutionService.prepare_stream(dto, db, user.id)
+    return RequestStreamingResponse(
+        stream,
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/{request_id}/history", response_model=List[RequestHistoryDTO])

@@ -60,6 +60,7 @@ export class Request implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.currenRequestStore.cancelExecution();
     this.removeDragListeners();
   }
 
@@ -80,7 +81,7 @@ export class Request implements OnInit, OnDestroy {
     window.addEventListener('mouseup', this.boundOnMouseUp);
   }
 
-  startDraggingTouch() {
+  startDraggingTouch(_event?: TouchEvent) {
     this.isDragging.set(true);
     window.addEventListener('touchmove', this.boundOnTouchMove, {passive: false});
     window.addEventListener('touchend', this.boundOnTouchEnd);

@@ -3,6 +3,7 @@ import {Request} from './request';
 import {CurrentRequestStore} from 'stores/current-request.store';
 import {provideHttpClient} from '@angular/common/http';
 import {provideHttpClientTesting} from '@angular/common/http/testing';
+import {patchState} from '@ngrx/signals';
 import {vi} from 'vitest';
 
 describe('Request Component', () => {
@@ -48,6 +49,18 @@ describe('Request Component', () => {
   it('should create Request component', () => {
     expect(component).toBeTruthy();
     expect(component.splitPercent()).toBe(50);
+  });
+
+  it('cancels the current execution when the view is destroyed', () => {
+    patchState(requestStore, {
+      isExecuting: true,
+      stream: {status: 'running', statusCode: 200, headers: {}, text: 'data', truncated: false, error: null},
+    });
+    const cancelSpy = vi.spyOn(requestStore, 'cancelExecution');
+    fixture.destroy();
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(requestStore.isExecuting()).toBe(false);
+    expect(requestStore.stream().status).toBe('cancelled');
   });
 
   it('should trigger sendRequest on Ctrl+Enter keyboard event', () => {

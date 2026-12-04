@@ -37,14 +37,16 @@ export class RequestResult {
   restoredFeedback = signal<boolean>(false);
 
   result = computed(() => this.requestStore.result());
+  stream = computed(() => this.requestStore.stream());
   historyList = computed(() => this.requestStore.executionHistory());
   isExecuting = computed(() => this.requestStore.isExecuting());
   isHistoryLoading = computed(() => this.requestStore.isHistoryLoading());
+  showLoading = computed(() => this.isExecuting() && !this.stream() && !this.result());
 
   responseHeadersList = computed(() => {
-    const res = this.result();
-    if (!res || !res.headers) return [];
-    return Object.entries(res.headers).map(([key, value]) => ({key, value: String(value)}));
+    const headers = this.stream()?.headers ?? this.result()?.headers;
+    if (!headers) return [];
+    return Object.entries(headers).map(([key, value]) => ({key, value: String(value)}));
   });
 
   contentType = computed(() => {
@@ -221,6 +223,10 @@ export class RequestResult {
 
   selectHistoryItem(item: RequestHistory) {
     this.requestStore.selectHistoryItem(item);
+  }
+
+  cancelExecution() {
+    this.requestStore.cancelExecution();
   }
 
   restoreSnapshot(item: RequestHistory) {

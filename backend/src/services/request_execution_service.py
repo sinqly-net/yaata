@@ -1,10 +1,12 @@
+import codecs
 import json
 import time
 import uuid
 from datetime import datetime
-from typing import Dict, Any, List, Optional
+from typing import AsyncIterator, Dict, Any, List, Optional
 from uuid import UUID
 
+import anyio
 import httpx
 from fastapi import HTTPException
 from sqlalchemy import select, desc
@@ -17,6 +19,9 @@ from schemas.request_execute import RequestExecuteDTO
 from schemas.request_history import RequestHistoryDTO
 from services.variable_resolver import VariableResolver
 from utils.workspace_permissions import get_collection_id_for_folder, require_folder_access
+
+
+STREAM_REQUEST_TIMEOUT = 30.0
 
 
 class RequestExecutionService:
@@ -68,12 +73,12 @@ class RequestExecutionService:
         return normalized
 
     @classmethod
-    async def execute_request(
+    async def _prepare_request(
         cls,
         dto: RequestExecuteDTO,
         db: AsyncSession,
         user_id: Optional[UUID] = None
-    ) -> RequestHistoryDTO:
+    ) -> tuple[DBRequest, str, str, Dict[str, Any]]:
         if not dto.id:
             raise HTTPException(status_code=400, detail="A saved request ID is required")
         if not user_id:
@@ -131,6 +136,21 @@ class RequestExecutionService:
                 except Exception:
                     content_payload = body_data.encode("utf-8")
 
+        req_kwargs: Dict[str, Any] = {"headers": headers, "params": params}
+        if json_payload is not None:
+            req_kwargs["json"] = json_payload
+        elif content_payload is not None:
+            req_kwargs["content"] = content_payload
+        return db_req, method, url, req_kwargs
+
+    @classmethod
+    async def execute_request(
+        cls,
+        dto: RequestExecuteDTO,
+        db: AsyncSession,
+        user_id: Optional[UUID] = None
+    ) -> RequestHistoryDTO:
+        db_req, method, url, req_kwargs = await cls._prepare_request(dto, db, user_id)
         start_time = time.perf_counter()
         duration_ms = 0
 
@@ -143,15 +163,6 @@ class RequestExecutionService:
 
         try:
             async with httpx.AsyncClient(follow_redirects=True, timeout=30.0) as client:
-                req_kwargs: Dict[str, Any] = {
-                    "headers": headers,
-                    "params": params,
-                }
-                if json_payload is not None:
-                    req_kwargs["json"] = json_payload
-                elif content_payload is not None:
-                    req_kwargs["content"] = content_payload
-
                 response = await client.request(method, url, **req_kwargs)
 
                 duration_ms = int((time.perf_counter() - start_time) * 1000)
@@ -161,14 +172,7 @@ class RequestExecutionService:
 
                 res_headers = dict(response.headers)
 
-                # Try parsing body
-                try:
-                    res_body = response.json()
-                except Exception:
-                    try:
-                        res_body = response.text
-                    except Exception:
-                        res_body = str(response.content[:1000])
+                res_body = cls._response_body(response)
 
         except Exception as ex:
             duration_ms = int((time.perf_counter() - start_time) * 1000)
@@ -180,6 +184,35 @@ class RequestExecutionService:
                 "type": type(ex).__name__
             }
 
+        return await cls._save_result(
+            dto, db, db_req, method, ok, status_code, status_text,
+            res_headers, res_body, res_error, duration_ms,
+        )
+
+    @staticmethod
+    def _response_body(response: httpx.Response) -> Any:
+        try:
+            return response.json()
+        except Exception:
+            try:
+                return response.text
+            except Exception:
+                return str(response.content[:1000])
+
+    @staticmethod
+    async def _save_result(
+        dto: RequestExecuteDTO,
+        db: AsyncSession,
+        db_req: DBRequest,
+        method: str,
+        ok: bool,
+        status_code: int,
+        status_text: str,
+        res_headers: Dict[str, str],
+        res_body: Any,
+        res_error: Any,
+        duration_ms: int,
+    ) -> RequestHistoryDTO:
         # Snapshot of the request configuration
         request_snapshot = {
             "id": str(dto.id) if dto.id else None,
@@ -191,14 +224,7 @@ class RequestExecutionService:
             "body": dto.body,
         }
 
-        # Find or link DB Request
-        # Update current request state with latest sent config
-        db_req.url = dto.url
-        db_req.method = method
-        db_req.headers = dto.headers
-        db_req.query_params = dto.query_params
-        db_req.body = dto.body
-        db_req.updated_at = datetime.now()
+        RequestExecutionService._update_request(dto, db_req, method)
         target_request_id = db_req.id
 
         history_entry = RequestHistory(
@@ -234,6 +260,102 @@ class RequestExecutionService:
             created_at=history_entry.created_at,
             updated_at=history_entry.updated_at,
         )
+
+    @staticmethod
+    def _update_request(dto: RequestExecuteDTO, db_req: DBRequest, method: str) -> None:
+        db_req.url = dto.url
+        db_req.method = method
+        db_req.headers = dto.headers
+        db_req.query_params = dto.query_params
+        db_req.body = dto.body
+        db_req.updated_at = datetime.now()
+
+    @classmethod
+    async def prepare_stream(
+        cls, dto: RequestExecuteDTO, db: AsyncSession, user_id: UUID
+    ) -> AsyncIterator[str]:
+        # Perform permission checks and variable resolution before sending HTTP headers.
+        prepared = await cls._prepare_request(dto, db, user_id)
+        return cls._stream_request(dto, db, *prepared)
+
+    @classmethod
+    async def _stream_request(
+        cls,
+        dto: RequestExecuteDTO,
+        db: AsyncSession,
+        db_req: DBRequest,
+        method: str,
+        url: str,
+        req_kwargs: Dict[str, Any],
+    ) -> AsyncIterator[str]:
+        def frame(data: Dict[str, Any]) -> str:
+            return json.dumps(data, ensure_ascii=False) + "\n"
+
+        start_time = time.perf_counter()
+        client = None
+        response = None
+        try:
+            client = httpx.AsyncClient(follow_redirects=True, timeout=STREAM_REQUEST_TIMEOUT)
+            try:
+                try:
+                    request = client.build_request(method, url, **req_kwargs)
+                    response = await client.send(request, stream=True)
+                except Exception as ex:
+                    result = await cls._save_result(
+                        dto, db, db_req, method, False, 0, "Error", {}, None,
+                        {"message": str(ex), "type": type(ex).__name__},
+                        int((time.perf_counter() - start_time) * 1000),
+                    )
+                    yield frame({"type": "result", "result": result.model_dump(mode="json")})
+                    return
+                content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                if content_type == "text/event-stream":
+                    cls._update_request(dto, db_req, method)
+                    await db.commit()
+                    # No history will be written; release the database connection
+                    # rather than holding a transaction for the lifetime of SSE.
+                    await db.close()
+                    # HTTPX uses the request's timeout extension when it starts
+                    # reading the body. Only SSE is allowed to be idle forever.
+                    response.request.extensions["timeout"]["read"] = None
+                    yield frame({"type": "start", "status_code": response.status_code, "headers": dict(response.headers)})
+                    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+                    async for chunk in response.aiter_bytes():
+                        for offset in range(0, len(chunk), 16 * 1024):
+                            text = decoder.decode(chunk[offset:offset + 16 * 1024])
+                            if text:
+                                yield frame({"type": "chunk", "data": text})
+                    text = decoder.decode(b"", final=True)
+                    if text:
+                        yield frame({"type": "chunk", "data": text})
+                    yield frame({"type": "end"})
+                else:
+                    try:
+                        await response.aread()
+                        ok = 200 <= response.status_code < 400
+                        status_code = response.status_code
+                        status_text = response.reason_phrase or str(status_code)
+                        headers = dict(response.headers)
+                        body = cls._response_body(response)
+                        error = None
+                    except Exception as ex:
+                        ok, status_code, status_text, headers, body = False, 0, "Error", {}, None
+                        error = {"message": str(ex), "type": type(ex).__name__}
+                    duration_ms = int((time.perf_counter() - start_time) * 1000)
+                    result = await cls._save_result(
+                        dto, db, db_req, method, ok, status_code, status_text,
+                        headers, body, error, duration_ms,
+                    )
+                    yield frame({"type": "result", "result": result.model_dump(mode="json")})
+            finally:
+                with anyio.CancelScope(shield=True):
+                    try:
+                        if response is not None:
+                            await response.aclose()
+                    finally:
+                        await client.aclose()
+        except Exception as ex:
+            yield frame({"type": "error", "message": str(ex)})
 
     @staticmethod
     async def get_history_for_request(

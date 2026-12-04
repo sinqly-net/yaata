@@ -62,6 +62,12 @@ The proxy allows publicly routable targets by default and pins the resolved IP f
 
 Only text messages are supported, each message is limited to 1 MiB, the in-memory message log is capped at 200 entries / 2 MiB, and the per-process proxy limit is 32 concurrent connections. Messages are held in the view only and aren't written to HTTP request history. Environment and request-history variables in the URL, handshake headers, or sent text are resolved server-side.
 
+## HTTP streaming responses
+
+HTTP responses with the `text/event-stream` content type (Server-Sent Events) are streamed through the authenticated backend execution path and displayed as raw text as it arrives. The backend's existing HTTP client supports streaming without issuing a second request; other responses, including generic chunked HTTP responses, are read normally and saved to history as before.
+
+The view retains at most 256 Ki UTF-16 code units of stream text and indicates when older data was discarded. Streams are not saved to history; stopping a stream, starting another request, switching requests, or leaving the view closes the browser transport and the upstream connection. A proxy in front of the backend must disable response buffering for `/request/execute/stream` to deliver events promptly.
+
 ## Additional Resources
 
 For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.

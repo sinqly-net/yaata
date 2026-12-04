@@ -4,6 +4,18 @@ import {Request, RequestMethode, RequestType} from 'types/Request';
 import {RequestHistory} from 'types/RequestHistory';
 import {Requesting} from 'services/requesting';
 import {UUID} from 'types/UUID';
+import {Subscription} from 'rxjs';
+
+export interface StreamResult {
+  status: 'running' | 'ended' | 'cancelled' | 'error';
+  statusCode: number;
+  headers: Record<string, string>;
+  text: string;
+  truncated: boolean;
+  error: string | null;
+}
+
+const MAX_STREAM_TEXT = 256 * 1024;
 
 interface CurrentRequestState extends Request {
   request_type: RequestType;
@@ -13,6 +25,7 @@ interface CurrentRequestState extends Request {
   isHistoryLoading: boolean;
   selectedHistoryId: UUID | null;
   errorMessage: string | null;
+  stream: StreamResult | null;
 }
 
 const initialState: CurrentRequestState = {
@@ -33,6 +46,7 @@ const initialState: CurrentRequestState = {
   isHistoryLoading: false,
   selectedHistoryId: null,
   errorMessage: null,
+  stream: null,
 };
 
 export const CurrentRequestStore = signalStore(
@@ -40,15 +54,18 @@ export const CurrentRequestStore = signalStore(
   withState(initialState),
   withProps(() => ({
     _requesting: inject(Requesting),
+    _execution: {subscription: null as Subscription | null, generation: 0},
   })),
   withMethods(store => ({
     setRequest(request: Request) {
+      this.cancelExecution();
       patchState(store, {
         ...request,
         request_type: request.request_type ?? 'http',
         result: null,
         selectedHistoryId: null,
         errorMessage: null,
+        stream: null,
       });
 
       if ((request.request_type ?? 'http') === 'websocket') {
@@ -75,6 +92,7 @@ export const CurrentRequestStore = signalStore(
     },
 
     clear() {
+      this.cancelExecution();
       patchState(store, {
         id: '',
         name: '',
@@ -87,6 +105,7 @@ export const CurrentRequestStore = signalStore(
         executionHistory: [],
         selectedHistoryId: null,
         errorMessage: null,
+        stream: null,
       });
     },
 
@@ -97,11 +116,12 @@ export const CurrentRequestStore = signalStore(
       patchState(store, {isHistoryLoading: true});
       store._requesting.getHistory(id).subscribe({
         next: (historyList) => {
+          if (store.id() !== id) return;
           patchState(store, {
             executionHistory: historyList || [],
             isHistoryLoading: false,
           });
-          if (historyList && historyList.length > 0 && !store.result()) {
+          if (historyList && historyList.length > 0 && !store.result() && !store.stream() && !store.isExecuting()) {
             patchState(store, {
               result: historyList[0],
               selectedHistoryId: historyList[0].id,
@@ -116,9 +136,11 @@ export const CurrentRequestStore = signalStore(
     },
 
     selectHistoryItem(item: RequestHistory) {
+      this.cancelExecution();
       patchState(store, {
         result: item,
         selectedHistoryId: item.id,
+        stream: null,
       });
     },
 
@@ -136,6 +158,7 @@ export const CurrentRequestStore = signalStore(
 
     sendRequest() {
       if (store.request_type() === 'websocket') return;
+      this.cancelExecution();
       const reqObj: Request = {
         id: store.id(),
         created_at: store.created_at(),
@@ -149,20 +172,49 @@ export const CurrentRequestStore = signalStore(
         request_type: store.request_type(),
       };
 
-      patchState(store, {isExecuting: true, errorMessage: null});
+      patchState(store, {isExecuting: true, errorMessage: null, stream: null, result: null, selectedHistoryId: null});
+      const generation = ++store._execution.generation;
 
-      store._requesting.execute(reqObj).subscribe({
-        next: (resultHistory) => {
-          const updatedHistory = [resultHistory, ...store.executionHistory().filter(h => h.id !== resultHistory.id)];
-          patchState(store, {
-            isExecuting: false,
-            result: resultHistory,
-            executionHistory: updatedHistory,
-            selectedHistoryId: resultHistory.id,
-          });
+      store._execution.subscription = store._requesting.executeStreaming(reqObj).subscribe({
+        next: (frame) => {
+          if (generation !== store._execution.generation) return;
+          if (frame.type === 'start') {
+            patchState(store, {stream: {status: 'running', statusCode: frame.status_code, headers: frame.headers, text: '', truncated: false, error: null}});
+          } else if (frame.type === 'chunk') {
+            const stream = store.stream();
+            if (!stream) return;
+            const text = stream.text + frame.data;
+            patchState(store, {stream: {...stream, text: text.slice(-MAX_STREAM_TEXT), truncated: stream.truncated || text.length > MAX_STREAM_TEXT}});
+          } else if (frame.type === 'end') {
+            const stream = store.stream();
+            if (stream) patchState(store, {isExecuting: false, stream: {...stream, status: 'ended'}});
+          } else if (frame.type === 'result') {
+            const resultHistory = frame.result;
+            const updatedHistory = [resultHistory, ...store.executionHistory().filter(h => h.id !== resultHistory.id)];
+            patchState(store, {isExecuting: false, result: resultHistory, executionHistory: updatedHistory, selectedHistoryId: resultHistory.id});
+          } else if (frame.type === 'error') {
+            const stream = store.stream();
+            if (stream) {
+              patchState(store, {isExecuting: false, stream: {...stream, status: 'error', error: frame.message}, errorMessage: frame.message});
+            } else {
+              patchState(store, {
+                isExecuting: false,
+                errorMessage: frame.message,
+                result: {id: 'error-' + Date.now(), ok: false, status: 0, status_text: 'Error', body: null,
+                  error: frame.message, request_id: reqObj.id, duration_ms: 0, created_at: new Date()},
+              });
+            }
+          }
         },
         error: (err) => {
+          if (generation !== store._execution.generation) return;
           console.error('Request execution error:', err);
+          const stream = store.stream();
+          if (stream) {
+            const message = err.message || 'Die Stream-Übertragung ist fehlgeschlagen.';
+            patchState(store, {isExecuting: false, stream: {...stream, status: 'error', error: message}, errorMessage: message});
+            return;
+          }
           const errorResult: RequestHistory = {
             id: 'error-' + Date.now(),
             ok: false,
@@ -189,6 +241,14 @@ export const CurrentRequestStore = signalStore(
           });
         },
       });
+    },
+
+    cancelExecution() {
+      store._execution.generation++;
+      store._execution.subscription?.unsubscribe();
+      store._execution.subscription = null;
+      const stream = store.stream();
+      patchState(store, {isExecuting: false, ...(stream?.status === 'running' ? {stream: {...stream, status: 'cancelled' as const}} : {})});
     },
 
     toObject() {

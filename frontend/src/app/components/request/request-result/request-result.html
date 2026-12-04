@@ -1,6 +1,6 @@
 <div class="flex flex-col h-full min-h-0 space-y-3 overflow-hidden">
   <!-- Result Navigation Bar -->
-  <div class="shrink-0 flex items-center justify-between gap-3 pb-0.5">
+  <div class="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-0.5">
     <!-- Tabs -->
     <app-tabs (selectedChange)="selectTab($event)" [selected]="activeTab()">
       <app-tab-item key="body">Body</app-tab-item>
@@ -11,24 +11,51 @@
 
     <!-- Status indicator -->
     <div class="shrink-0 flex items-center">
-      <app-request-result-status></app-request-result-status>
+      @if (stream(); as currentStream) {
+        <div class="flex items-center gap-2 text-xs font-mono">
+          <span class="px-2 py-1 rounded-md border border-sky-800 bg-sky-950/70 text-sky-300 font-semibold">Stream</span>
+          <span class="px-2 py-1 rounded-md border font-semibold" [class]="getStatusBadgeClass(currentStream.statusCode)">HTTP {{ currentStream.statusCode }}</span>
+          <span class="text-slate-300" role="status">
+            @switch (currentStream.status) {
+              @case ('running') { Live }
+              @case ('ended') { Beendet }
+              @case ('cancelled') { Abgebrochen }
+              @case ('error') { Fehler }
+            }
+          </span>
+          @if (currentStream.status === 'running') {
+            <button type="button" (click)="cancelExecution()" class="px-2 py-1 rounded-md border border-rose-800 bg-rose-950/70 text-rose-300 hover:bg-rose-900 cursor-pointer">Abbrechen</button>
+          }
+        </div>
+      } @else {
+        <app-request-result-status></app-request-result-status>
+      }
     </div>
   </div>
+
+  @if (stream(); as currentStream) {
+    @if (currentStream.error) {
+      <div role="alert" class="shrink-0 rounded border border-rose-800 bg-rose-950/70 p-2 text-xs text-rose-300">{{ currentStream.error }}</div>
+    }
+    @if (currentStream.truncated) {
+      <div class="shrink-0 rounded border border-amber-800 bg-amber-950/70 p-2 text-xs text-amber-300">Der Stream-Text wurde gekürzt.</div>
+    }
+  }
 
   <!-- Tab Content Area -->
   <div
     class="flex-1 min-h-0 rounded-lg flex flex-col relative"
-    [class.p-0]="activeTab() === 'body' && result() && !isExecuting()"
-    [class.overflow-hidden]="activeTab() === 'body' && result() && !isExecuting()"
-    [class.p-3]="activeTab() !== 'body' || !result() || isExecuting()"
-    [class.overflow-y-auto]="activeTab() !== 'body' || !result() || isExecuting()"
-    [class.overflow-x-hidden]="activeTab() !== 'body' || !result() || isExecuting()"
-    [class.custom-result-scroll]="activeTab() !== 'body' || !result() || isExecuting()"
-    [class.bg-slate-950/40]="activeTab() !== 'body' || !result() || isExecuting()"
-    [class.border]="activeTab() !== 'body' || !result() || isExecuting()"
-    [class.border-slate-800/80]="activeTab() !== 'body' || !result() || isExecuting()">
+    [class.p-0]="activeTab() === 'body' && result() && !stream() && !showLoading()"
+    [class.overflow-hidden]="activeTab() === 'body' && result() && !stream() && !showLoading()"
+    [class.p-3]="activeTab() !== 'body' || !result() || stream() || showLoading()"
+    [class.overflow-y-auto]="activeTab() !== 'body' || !result() || stream() || showLoading()"
+    [class.overflow-x-hidden]="activeTab() !== 'body' || !result() || stream() || showLoading()"
+    [class.custom-result-scroll]="activeTab() !== 'body' || !result() || stream() || showLoading()"
+    [class.bg-slate-950/40]="activeTab() !== 'body' || !result() || stream() || showLoading()"
+    [class.border]="activeTab() !== 'body' || !result() || stream() || showLoading()"
+    [class.border-slate-800/80]="activeTab() !== 'body' || !result() || stream() || showLoading()">
     <!-- Executing Loading state -->
-    @if (isExecuting()) {
+    @if (showLoading()) {
       <div class="flex flex-col items-center justify-center py-16 text-slate-400 space-y-3">
         <svg class="animate-spin h-8 w-8 text-sky-400" fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
           <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
@@ -39,7 +66,9 @@
     } @else {
       <!-- 1. BODY TAB -->
       @if (activeTab() === 'body') {
-        @if (result()) {
+        @if (stream(); as currentStream) {
+          <pre class="whitespace-pre-wrap break-words text-xs font-mono text-slate-300">{{ currentStream.text }}</pre>
+        } @else if (result()) {
           <!-- Floating Toolbar on right side over the response body -->
           <div class="absolute top-2.5 right-4 z-10 flex items-center gap-1.5 p-1 rounded-lg bg-slate-900/80 backdrop-blur-md border border-slate-700/70 shadow-lg text-xs font-mono pointer-events-auto">
             <!-- Mode toggles -->
@@ -166,7 +195,7 @@
 
       <!-- 3. REQUEST SNAPSHOT TAB -->
       @if (activeTab() === 'snapshot') {
-        @if (result(); as res) {
+        @if (!stream() && result(); as res) {
           <div class="space-y-4 text-xs font-mono">
             <div class="flex items-center justify-between pb-2 border-b border-slate-700/80">
               <span class="text-slate-400 font-sans text-xs">Gespeicherte Request-Konfiguration dieses Ausführungs-Laufs:</span>

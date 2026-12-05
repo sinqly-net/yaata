@@ -14,23 +14,11 @@ import {LanguageService} from './language.service';
 class TranslationHost {}
 
 describe('LanguageService', () => {
-  let storage: Map<string, string>;
-
   beforeEach(() => {
-    storage = new Map();
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, value: string) => storage.set(key, value),
-    });
     TestBed.configureTestingModule({});
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('defaults to German and falls back for unsupported saved languages', () => {
-    storage.set('yaata-language', 'invalid');
+  it('defaults to German', () => {
     const language = TestBed.inject(LanguageService);
     const translate = TestBed.inject(TranslateService);
 
@@ -39,18 +27,17 @@ describe('LanguageService', () => {
     expect(translate.instant('common.entries.add')).toBe('Eintrag hinzufügen');
   });
 
-  it('restores a supported language and ignores unsupported choices', () => {
-    storage.set('yaata-language', 'en');
+  it('applies supported languages and falls back to German for unknown profile values', () => {
     const language = TestBed.inject(LanguageService);
+    language.setLanguage('en');
 
     expect(language.currentLanguage()).toBe('en');
     expect(TestBed.inject(TranslateService).instant('common.entries.add')).toBe('Add entry');
     language.setLanguage('xx');
-    expect(language.currentLanguage()).toBe('en');
-    expect(storage.get('yaata-language')).toBe('en');
+    expect(language.currentLanguage()).toBe('de');
   });
 
-  it('updates existing OnPush views, document language and stored choice', () => {
+  it('updates existing OnPush views and document language', () => {
     const fixture = TestBed.createComponent(TranslationHost);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('1 / 3 aktiv');
@@ -60,14 +47,9 @@ describe('LanguageService', () => {
 
     expect(fixture.nativeElement.textContent).toContain('1 / 3 active');
     expect(TestBed.inject(DOCUMENT).documentElement.lang).toBe('en');
-    expect(storage.get('yaata-language')).toBe('en');
   });
 
-  it('handles unavailable storage', () => {
-    vi.stubGlobal('localStorage', {
-      getItem: () => { throw new Error('unavailable'); },
-      setItem: () => { throw new Error('unavailable'); },
-    });
+  it('applies language independently of browser storage', () => {
     const language = TestBed.inject(LanguageService);
     language.setLanguage('en');
     expect(language.currentLanguage()).toBe('en');

@@ -8,10 +8,12 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import {LanguageService} from 'services/language.service';
 import {translations} from 'i18n/translations';
+import {Auth} from 'services/auth';
 
 describe('WorkspaceSelection', () => {
   let component: WorkspaceSelection;
   let fixture: ComponentFixture<WorkspaceSelection>;
+  let mockAuth: {currentUser: {name: string; email: string; language: string}; updateLanguage: ReturnType<typeof vi.fn>};
 
   const mockGlobalStore = {
     permittedWorkspaces: signal([
@@ -40,12 +42,17 @@ describe('WorkspaceSelection', () => {
   };
 
   beforeEach(async () => {
+    mockAuth = {
+      currentUser: {name: 'Test User', email: 'user@example.test', language: 'de'},
+      updateLanguage: vi.fn(),
+    };
     await TestBed.configureTestingModule({
       imports: [WorkspaceSelection],
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: GlobalSelectionStore, useValue: mockGlobalStore }
+        { provide: GlobalSelectionStore, useValue: mockGlobalStore },
+        { provide: Auth, useValue: mockAuth },
       ]
     }).compileComponents();
 
@@ -59,21 +66,57 @@ describe('WorkspaceSelection', () => {
     expect(component).toBeTruthy();
   });
 
-  it('renders the available languages and follows selection changes in both directions', () => {
+  it('opens profile settings and applies language only after the profile is saved', async () => {
     const service = TestBed.inject(LanguageService);
-    const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    expect(fixture.nativeElement.querySelector('select')).toBeNull();
+    const profileButton = fixture.nativeElement.querySelector('[aria-label="Profil und Einstellungen"]') as HTMLButtonElement;
+    expect(profileButton).toBeTruthy();
+    profileButton.click();
+    fixture.detectChanges();
+
+    const select = fixture.nativeElement.querySelector('#profile-language') as HTMLSelectElement;
     expect(Array.from(select.options).map(option => ({code: option.value, label: option.textContent})))
       .toEqual(service.availableLanguages.map(language => ({code: language.code, label: language.label})));
     expect(select.value).toBe('de');
-    expect(select.getAttribute('aria-label')).toBe('Sprache auswählen');
     select.value = 'en';
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
-    expect(service.currentLanguage()).toBe('en');
-    expect(select.getAttribute('aria-label')).toBe('Select language');
-    service.setLanguage('de');
+
+    expect(service.currentLanguage()).toBe('de');
+    mockAuth.updateLanguage.mockImplementation(async (language: string) => {
+      service.setLanguage(language);
+      mockAuth.currentUser.language = language;
+      return mockAuth.currentUser;
+    });
+    const saveButton = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find(button => button.textContent?.includes('Einstellungen speichern'))!;
+    saveButton.click();
+    await fixture.whenStable();
     fixture.detectChanges();
-    expect(select.value).toBe('de');
+
+    expect(mockAuth.updateLanguage).toHaveBeenCalledWith('en');
+    expect(service.currentLanguage()).toBe('en');
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('keeps the existing language and displays an error when profile settings fail to save', async () => {
+    const service = TestBed.inject(LanguageService);
+    mockAuth.updateLanguage.mockRejectedValue(new Error('save failed'));
+    fixture.nativeElement.querySelector('[aria-label="Profil und Einstellungen"]').click();
+    fixture.detectChanges();
+    const select = fixture.nativeElement.querySelector('#profile-language') as HTMLSelectElement;
+    select.value = 'en';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const saveButton = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find(button => button.textContent?.includes('Einstellungen speichern'))!;
+    saveButton.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(service.currentLanguage()).toBe('de');
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain('Einstellungen konnten nicht gespeichert werden');
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeTruthy();
   });
 
   it('uses the same translation keys in both languages', () => {

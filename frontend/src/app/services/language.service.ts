@@ -3,8 +3,6 @@ import {inject, Injectable, signal} from '@angular/core';
 import {TranslateService} from '@ngx-translate/core';
 import {availableLanguages, translations, SupportedLanguage} from 'i18n/translations';
 
-const STORAGE_KEY = 'yaata-language';
-
 @Injectable({providedIn: 'root'})
 export class LanguageService {
   private readonly translate = inject(TranslateService);
@@ -19,31 +17,15 @@ export class LanguageService {
       this.translate.setTranslation(language.code, translations[language.code]);
     }
     this.translate.setFallbackLang('de');
-
-    this.setLanguage(this.getStoredLanguage());
+    this.setLanguage('de');
   }
 
   setLanguage(language: string): void {
-    if (!this.isSupportedLanguage(language)) return;
+    const selectedLanguage = this.isSupportedLanguage(language) ? language : 'de';
 
-    this.currentLanguage.set(language);
-    this.document.documentElement.lang = language;
-    this.translate.use(language);
-
-    try {
-      globalThis.localStorage?.setItem(STORAGE_KEY, language);
-    } catch {
-      // Storage may be unavailable in private browsing or restricted test environments.
-    }
-  }
-
-  private getStoredLanguage(): SupportedLanguage {
-    try {
-      const stored = globalThis.localStorage?.getItem(STORAGE_KEY);
-      return stored && this.isSupportedLanguage(stored) ? stored : 'de';
-    } catch {
-      return 'de';
-    }
+    this.currentLanguage.set(selectedLanguage);
+    this.document.documentElement.lang = selectedLanguage;
+    this.translate.use(selectedLanguage);
   }
 
   private isSupportedLanguage(language: string): language is SupportedLanguage {

@@ -7,6 +7,7 @@ import {of, Subject, throwError} from 'rxjs';
 import {Observable} from 'rxjs';
 import {CollectionEnvironment} from 'types/CollectionEnvironment';
 import {TranslateService} from '@ngx-translate/core';
+import {LanguageService} from './language.service';
 
 describe('EnvironmentSelectionService', () => {
   const collectionId = 'environment-service-test';
@@ -94,8 +95,8 @@ describe('EnvironmentSelectionService', () => {
     expect(mockStorage.getItem(`yaata_collection_environment_${collectionId}`)).toBe(firstEnvironment.id);
   });
 
-  it('initializes the saved language without replacing the existing catalog', () => {
-    storage.set('yaata-language', 'en');
+  it('uses the loaded profile language without replacing the existing catalog', () => {
+    TestBed.inject(LanguageService).setLanguage('en');
     collectionService.getEnvironments.mockReturnValue(throwError(() => new Error('offline')));
     const service = TestBed.inject(EnvironmentSelectionService);
     service.selectCollection(collectionId);

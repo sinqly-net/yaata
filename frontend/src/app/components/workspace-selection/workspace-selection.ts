@@ -4,13 +4,14 @@ import {WorkspaceSelectionItem} from './workspace-selection-item/workspace-selec
 import {WorkspaceModal} from './workspace-modal/workspace-modal.component';
 import {TooltipDirective} from 'directive/tooltip.directive';
 import {I18nPipe} from 'pipes/i18n.pipe';
-import {LanguageService} from 'services/language.service';
+import {UserProfileModal} from './user-profile-modal/user-profile-modal.component';
 
 @Component({
   selector: 'app-workspace-selection',
   imports: [
     WorkspaceSelectionItem,
     WorkspaceModal,
+    UserProfileModal,
     TooltipDirective,
     I18nPipe,
   ],
@@ -19,11 +20,15 @@ import {LanguageService} from 'services/language.service';
 })
 export class WorkspaceSelection {
   globalSelectionStore = inject(GlobalSelectionStore);
-  languageService = inject(LanguageService);
   modal = viewChild(WorkspaceModal);
+  profileModal = viewChild(UserProfileModal);
 
   openCreate() {
     this.modal()?.openCreate();
+  }
+
+  openProfile() {
+    this.profileModal()?.open();
   }
 
 }

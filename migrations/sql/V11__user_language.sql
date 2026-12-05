@@ -1,0 +1,2 @@
+ALTER TABLE "user"
+    ADD COLUMN language VARCHAR NOT NULL DEFAULT 'de';

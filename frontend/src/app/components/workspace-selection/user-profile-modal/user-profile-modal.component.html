@@ -1,0 +1,70 @@
+@if (isOpen()) {
+  <div class="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      [attr.aria-label]="'workspace.profile.title' | i18n"
+      class="bg-slate-800 border border-slate-700 rounded-xl shadow-2xl w-full max-w-md overflow-hidden text-slate-200">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-700/80">
+        <h2 class="font-semibold text-sm">{{ 'workspace.profile.title' | i18n }}</h2>
+        <button
+          type="button"
+          (click)="close()"
+          [disabled]="isSaving()"
+          [attr.aria-label]="'workspace.actions.close' | i18n"
+          class="text-slate-400 hover:text-white disabled:opacity-50 transition-colors p-1 rounded-md hover:bg-slate-700 cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 text-xs">
+        <div class="space-y-1.5">
+          <span class="block text-slate-400">{{ 'workspace.profile.name' | i18n }}</span>
+          <p class="text-slate-100">{{ auth.currentUser?.name }}</p>
+        </div>
+        <div class="space-y-1.5">
+          <span class="block text-slate-400">{{ 'workspace.profile.email' | i18n }}</span>
+          <p class="text-slate-100">{{ auth.currentUser?.email }}</p>
+        </div>
+        <div class="space-y-1.5">
+          <label for="profile-language" class="block text-slate-300 font-medium">{{ 'workspace.profile.language' | i18n }}</label>
+          <select
+            id="profile-language"
+            [value]="selectedLanguage()"
+            (change)="selectLanguage($event)"
+            [disabled]="isSaving()"
+            class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded text-slate-100 focus:outline-none focus:border-sky-500 text-xs">
+            @for (language of languageService.availableLanguages; track language.code) {
+              <option [value]="language.code">{{ language.label }}</option>
+            }
+          </select>
+        </div>
+
+        @if (errorKey()) {
+          <p role="alert" class="p-2.5 rounded bg-rose-950/80 border border-rose-800 text-rose-300">
+            {{ errorKey()! | i18n }}
+          </p>
+        }
+
+        <div class="pt-3 border-t border-slate-700/80 flex justify-end gap-2">
+          <button
+            type="button"
+            (click)="close()"
+            [disabled]="isSaving()"
+            class="px-3.5 py-1.5 rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-50 text-slate-200 font-medium text-xs transition-colors cursor-pointer">
+            {{ 'workspace.profile.cancel' | i18n }}
+          </button>
+          <button
+            type="button"
+            (click)="save()"
+            [disabled]="isSaving()"
+            class="px-4 py-1.5 rounded bg-sky-600 hover:bg-sky-500 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-medium text-xs transition-colors cursor-pointer">
+            {{ (isSaving() ? 'workspace.profile.saving' : 'workspace.profile.save') | i18n }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+}

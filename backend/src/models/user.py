@@ -11,6 +11,7 @@ class User(BaseTableEntity):
 
     email = Column(String, nullable=False)
     name = Column(String, nullable=False)
+    language = Column(String, nullable=False, default="de", server_default="de")
 
     sessions: Mapped[List["Session"]] = relationship(back_populates="user", lazy="selectin")
     workspaces: Mapped[List["WorkspaceAccess"]] = relationship(back_populates="user", lazy="selectin")

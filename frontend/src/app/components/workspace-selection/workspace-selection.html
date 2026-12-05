@@ -1,16 +1,7 @@
-<div class="h-full flex flex-col justify-start">
-  <div class="p-2 bg-slate-800/90 border border-slate-700/80 rounded-2xl flex flex-col items-center gap-2.5 shadow-lg backdrop-blur-sm">
-    <select
-      [value]="languageService.currentLanguage()"
-      (change)="languageService.setLanguage($any($event.target).value)"
-      [attr.aria-label]="'workspace.language.select' | i18n"
-      class="max-w-24 h-8 rounded-lg border border-slate-600 bg-slate-800 text-xs text-slate-300 hover:border-sky-400 hover:text-white transition-colors cursor-pointer">
-      @for (language of languageService.availableLanguages; track language.code) {
-        <option [value]="language.code">{{ language.label }}</option>
-      }
-    </select>
+<div class="h-full min-h-0 flex flex-col justify-between items-center">
+  <div class="p-2 bg-slate-800/90 border border-slate-700/80 rounded-2xl flex flex-col items-center gap-2.5 shadow-lg backdrop-blur-sm min-h-0 max-h-full">
     <!-- Workspaces List -->
-    <div class="flex flex-col items-center gap-2">
+    <div class="flex flex-col items-center gap-2 min-h-0 overflow-y-auto">
       @for (workspaceAccess of globalSelectionStore.permittedWorkspaces(); track workspaceAccess.id) {
         <app-workspace-selection-item
           [workspace]="workspaceAccess.workspace">
@@ -19,7 +10,7 @@
     </div>
 
     <!-- Divider -->
-    <div class="w-6 h-px bg-slate-700/80"></div>
+    <div class="w-6 h-px shrink-0 bg-slate-700/80"></div>
 
     <!-- Add Workspace Button -->
     <button
@@ -29,14 +20,29 @@
       tooltipPlacement="right"
       [tooltipAppendToBody]="true"
       [tooltipClass]="'!z-[100]'"
-      class="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-dashed border-slate-600 hover:border-sky-400 text-slate-400 hover:text-sky-400 flex items-center justify-center transition-all duration-150 cursor-pointer shadow-sm group"
+      class="w-10 h-10 shrink-0 rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-dashed border-slate-600 hover:border-sky-400 text-slate-400 hover:text-sky-400 flex items-center justify-center transition-all duration-150 cursor-pointer shadow-sm group"
       [title]="'workspace.actions.create' | i18n">
       <svg class="w-5 h-5 transition-transform group-hover:scale-110" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
       </svg>
     </button>
   </div>
+
+  <button
+    type="button"
+    (click)="openProfile()"
+    [tooltip]="'workspace.profile.open' | i18n"
+    tooltipPlacement="right"
+    [tooltipAppendToBody]="true"
+    [tooltipClass]="'!z-[100]'"
+    [attr.aria-label]="'workspace.profile.open' | i18n"
+    class="w-10 h-10 shrink-0 rounded-xl bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer shadow-sm">
+    <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5Z" />
+    </svg>
+  </button>
 </div>
 
 <!-- Modal for Create / Edit Workspace -->
 <app-workspace-modal></app-workspace-modal>
+<app-user-profile-modal></app-user-profile-modal>

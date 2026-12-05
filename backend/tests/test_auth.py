@@ -238,6 +238,7 @@ class AuthRouteTests(unittest.IsolatedAsyncioTestCase):
             id=user_id,
             email="user@example.test",
             name="Test User",
+            language="de",
             workspaces=[],
         )
         db_session = SimpleNamespace(
@@ -263,9 +264,57 @@ class AuthRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             response.json(),
-            {"id": str(user_id), "email": "user@example.test", "name": "Test User"},
+            {
+                "id": str(user_id),
+                "email": "user@example.test",
+                "name": "Test User",
+                "language": "de",
+            },
         )
         refresh.assert_awaited_once_with("active-session")
+
+    async def test_me_updates_and_returns_user_language(self):
+        user = SimpleNamespace(
+            id=uuid.uuid4(), email="user@example.test", name="Test User", language="de"
+        )
+
+        async def authenticated_user():
+            return user
+
+        self.app.dependency_overrides[auth_module.get_current_user] = authenticated_user
+        response = await self.request("PUT", "/auth/me", json={"language": "en"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["language"], "en")
+        self.assertEqual(user.language, "en")
+        self.db.commit.assert_awaited_once()
+
+    async def test_me_rejects_malformed_language(self):
+        user = SimpleNamespace(
+            id=uuid.uuid4(), email="user@example.test", name="Test User", language="de"
+        )
+
+        async def authenticated_user():
+            return user
+
+        self.app.dependency_overrides[auth_module.get_current_user] = authenticated_user
+        response = await self.request(
+            "PUT", "/auth/me", json={"language": "not a locale"}
+        )
+
+        self.assertEqual(response.status_code, 422)
+        self.db.commit.assert_not_awaited()
+
+    async def test_me_update_requires_authentication(self):
+        self.app.dependency_overrides[auth_module.get_current_user] = (
+            current_user_module.get_current_user
+        )
+
+        with patch.object(current_user_module, "ensure_fresh_token", new=AsyncMock()):
+            response = await self.request("PUT", "/auth/me", json={"language": "en"})
+
+        self.assertEqual(response.status_code, 401)
+        self.db.commit.assert_not_awaited()
 
 
 if __name__ == "__main__":

@@ -80,6 +80,11 @@ export const en = {
   },
   workspace: {
     language: {select: 'Select language'},
+    profile: {
+      open: 'Profile and settings', title: 'Profile and settings', name: 'Name', email: 'Email',
+      language: 'Language', cancel: 'Cancel', save: 'Save settings', saving: 'Saving…',
+      saveError: 'Could not save your settings.',
+    },
     actions: {
       create: 'Create new workspace',
       createSubmit: 'Create workspace',

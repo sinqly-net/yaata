@@ -13,6 +13,7 @@ from config import config
 from models.db import get_db
 from models.session import Session as DBSession
 from models.user import User
+from schemas.user import UserLanguageUpdateDTO
 from utils.current_user import get_current_user
 from utils.discovery import discovery_cache
 from utils.token_endpoint import call_token_endpoint
@@ -134,4 +135,25 @@ async def callback(code: str, state: str, db: AsyncSession = Depends(get_db)):
 
 @router.get("/me")
 def me(user: User = Depends(get_current_user)):
-    return {"id": user.id, "email": user.email, "name": user.name}
+    return {
+        "id": user.id,
+        "email": user.email,
+        "name": user.name,
+        "language": user.language,
+    }
+
+
+@router.put("/me")
+async def update_me(
+    payload: UserLanguageUpdateDTO,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    user.language = payload.language
+    await db.commit()
+    return {
+        "id": user.id,
+        "email": user.email,
+        "name": user.name,
+        "language": user.language,
+    }

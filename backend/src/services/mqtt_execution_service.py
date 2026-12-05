@@ -120,11 +120,6 @@ class MqttExecutionService:
                     status_code=400,
                     detail="Select a personal collection environment for MQTT credentials",
                 )
-            if not request_config.tls:
-                raise HTTPException(
-                    status_code=400,
-                    detail="TLS is required when MQTT credentials are configured",
-                )
             username_key = cls._environment_key(request_config.username)
             password_key = cls._environment_key(request_config.password)
             username = environment_variables.get(username_key or "")

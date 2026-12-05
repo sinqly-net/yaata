@@ -311,10 +311,10 @@ describe('collection transfer formats', () => {
     });
   });
 
-  it('round-trips MQTT settings and keeps credentials as personal environment references', () => {
+  it('round-trips MQTT credentials without requiring TLS', () => {
     const mqttConfig = {
-      host: 'mqtt.example.test', port: 8883, topic: 'events/created', action: 'publish' as const,
-      payload: '{"id":"${env.ID}"}', qos: 2 as const, tls: true,
+      host: 'mqtt.example.test', port: 1883, topic: 'events/created', action: 'publish' as const,
+      payload: '{"id":"${env.ID}"}', qos: 2 as const, tls: false,
       username: '${env.MQTT_USER}', password: '${env.MQTT_PASSWORD}',
     };
     const collection: Collection = {

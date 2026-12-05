@@ -99,6 +99,36 @@ describe('WorkspaceSelection', () => {
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('selects and saves the language loaded from the user profile when opening profile settings', async () => {
+    const service = TestBed.inject(LanguageService);
+    mockAuth.currentUser.language = 'en';
+    service.setLanguage('en');
+
+    fixture.nativeElement.querySelector('[aria-label="Profil und Einstellungen"]').click();
+    fixture.detectChanges();
+
+    const select = fixture.nativeElement.querySelector('#profile-language') as HTMLSelectElement;
+    expect(select.value).toBe('en');
+    expect(Array.from(select.selectedOptions).map(option => option.value)).toEqual(['en']);
+
+    select.value = 'de';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelectorAll('[role="dialog"] button') as NodeListOf<HTMLButtonElement>)[1].click();
+    fixture.detectChanges();
+    component.profileModal()?.open();
+    fixture.detectChanges();
+
+    const reopenedSelect = fixture.nativeElement.querySelector('#profile-language') as HTMLSelectElement;
+    expect(reopenedSelect.value).toBe('en');
+
+    mockAuth.updateLanguage.mockResolvedValue(mockAuth.currentUser);
+    (fixture.nativeElement.querySelectorAll('[role="dialog"] button') as NodeListOf<HTMLButtonElement>)[2].click();
+    await fixture.whenStable();
+
+    expect(mockAuth.updateLanguage).toHaveBeenCalledWith('en');
+  });
+
   it('keeps the existing language and displays an error when profile settings fail to save', async () => {
     const service = TestBed.inject(LanguageService);
     mockAuth.updateLanguage.mockRejectedValue(new Error('save failed'));

@@ -182,6 +182,69 @@ class TestMqttExecution(unittest.IsolatedAsyncioTestCase):
         self.assertIn(collection_id, query.compile().params.values())
         self.assertIn(self.user_id, query.compile().params.values())
 
+    async def test_credentials_work_with_and_without_tls_for_publish_and_subscribe(
+        self,
+    ):
+        environment_id = uuid.uuid4()
+        collection_id = uuid.uuid4()
+        environment = SimpleNamespace(
+            variables={"USER": "secret-user", "PASSWORD": "secret-password"}
+        )
+        environment_result = MagicMock()
+        environment_result.scalar_one_or_none.return_value = environment
+        self.db.execute.return_value = environment_result
+        collection = patch(
+            "services.mqtt_execution_service.get_collection_id_for_folder",
+            new=AsyncMock(return_value=collection_id),
+        )
+        collection.start()
+        self.addCleanup(collection.stop)
+        resolve_environment = patch(
+            "services.mqtt_execution_service.VariableResolver.resolve_environment_variables",
+            new=AsyncMock(return_value=environment.variables),
+        )
+        resolve_environment.start()
+        self.addCleanup(resolve_environment.stop)
+
+        for tls in (False, True):
+            for action in ("publish", "subscribe"):
+                with self.subTest(tls=tls, action=action):
+                    self.request.mqtt_config.update(
+                        {
+                            "username": "${env.USER}",
+                            "password": "${env.PASSWORD}",
+                            "tls": tls,
+                            "action": action,
+                        }
+                    )
+                    prepared = await MqttExecutionService.prepare_request(
+                        MqttExecutionDTO(
+                            id=self.request_id, environment_id=environment_id
+                        ),
+                        self.db,
+                        self.user_id,
+                    )
+                    client = FakeClient()
+                    MqttExecutionService.client_factory = (
+                        lambda **options: setattr(client, "options", options) or client
+                    )
+
+                    if action == "publish":
+                        await MqttExecutionService.publish(prepared)
+                    else:
+                        stream = MqttExecutionService.subscribe(prepared)
+                        await anext(stream)
+                        await stream.aclose()
+
+                    self.assertEqual(prepared.username, "secret-user")
+                    self.assertEqual(prepared.password, "secret-password")
+                    self.assertEqual(client.options["username"], "secret-user")
+                    self.assertEqual(client.options["password"], "secret-password")
+                    if tls:
+                        self.assertIsNotNone(client.options["tls_context"])
+                    else:
+                        self.assertIsNone(client.options["tls_context"])
+
     async def test_rejects_non_mqtt_requests_and_requires_write_permission(self):
         self.request.request_type = "http"
         with self.assertRaises(HTTPException) as error:
@@ -201,7 +264,7 @@ class TestMqttExecution(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(error.exception.status_code, 403)
 
-    async def test_requires_personal_environment_and_tls_for_credentials(self):
+    async def test_requires_personal_environment_for_credentials(self):
         self.request.mqtt_config.update(
             {"username": "${env.USER}", "password": "${env.PASSWORD}"}
         )
@@ -212,7 +275,6 @@ class TestMqttExecution(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(no_environment.exception.status_code, 400)
         self.assertNotIn("USER", no_environment.exception.detail)
 
-        self.request.mqtt_config["tls"] = True
         self.request.mqtt_config["host"] = "broker.example.test"
         collection = patch(
             "services.mqtt_execution_service.get_collection_id_for_folder",

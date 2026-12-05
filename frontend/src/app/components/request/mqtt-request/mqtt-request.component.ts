@@ -181,8 +181,6 @@ export class MqttRequestComponent implements OnDestroy {
     if (configuration.password && !/^\$\{env\.[A-Za-z_][A-Za-z0-9_]*}$/.test(configuration.password)) {
       throw new LocalMqttError('request.mqtt.errors.password');
     }
-    if (configuration.username && !configuration.tls) throw new LocalMqttError('request.mqtt.errors.tls');
-
     this.isSaving.set(true);
     try {
       const updatedRequest = await firstValueFrom(this.requestService.updateRequest(requestId, {mqtt_config: configuration}));

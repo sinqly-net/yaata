@@ -90,15 +90,22 @@ describe('MqttRequestComponent', () => {
   });
 
   it('saves username and password as environment references', async () => {
-    component.setTls(true);
     component.setUsername('${env.MQTT_USER}');
     component.setPassword('${env.MQTT_PASSWORD}');
 
     await component.saveConfiguration();
 
     expect(requestService.updateRequest).toHaveBeenCalledWith('mqtt-request', {
-      mqtt_config: {...CONFIG, tls: true, username: '${env.MQTT_USER}', password: '${env.MQTT_PASSWORD}'},
+      mqtt_config: {...CONFIG, username: '${env.MQTT_USER}', password: '${env.MQTT_PASSWORD}'},
     });
+  });
+
+  it('warns when credentials are configured without TLS', () => {
+    component.setUsername('${env.MQTT_USER}');
+    component.setPassword('${env.MQTT_PASSWORD}');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Ohne TLS werden Credentials und MQTT-Nachrichten unverschlüsselt übertragen');
   });
 
   it('displays live messages and unsubscribes when stopped', async () => {

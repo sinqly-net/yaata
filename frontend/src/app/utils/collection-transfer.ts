@@ -607,8 +607,7 @@ function parseYaataRequest(value: unknown): TransferItem {
     }
     if (!!username !== !!password
       || (username !== null && !credentialReference.test(username as string))
-      || (password !== null && !credentialReference.test(password as string))
-      || (!!username && !config['tls'])) {
+      || (password !== null && !credentialReference.test(password as string))) {
       throw new ImportError('import.errors.yaataMqttCredentialsInvalid');
     }
     mqttConfig = {

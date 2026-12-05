@@ -32,12 +32,11 @@
           <label for="profile-language" class="block text-slate-300 font-medium">{{ 'workspace.profile.language' | i18n }}</label>
           <select
             id="profile-language"
-            [value]="selectedLanguage()"
             (change)="selectLanguage($event)"
             [disabled]="isSaving()"
             class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded text-slate-100 focus:outline-none focus:border-sky-500 text-xs">
             @for (language of languageService.availableLanguages; track language.code) {
-              <option [value]="language.code">{{ language.label }}</option>
+              <option [value]="language.code" [selected]="language.code === selectedLanguage()">{{ language.label }}</option>
             }
           </select>
         </div>

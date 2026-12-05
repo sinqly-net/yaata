@@ -18,6 +18,8 @@ from schemas.collection import CollectionCreateDTO, CollectionDTO
 from router.collection import create_collection
 from router.workspace import (
     create_workspace,
+    delete_workspace,
+    leave_workspace,
     update_workspace,
     get_workspaces_with_access,
     share_workspace,
@@ -92,6 +94,7 @@ class TestWorkspaceRouter(unittest.IsolatedAsyncioTestCase):
 
         response = WorkspaceAccessDTO.model_validate(result, from_attributes=True)
         self.assertEqual(response.workspace.collections[0].name, "default")
+        self.assertEqual(response.workspace.created_by, self.user.id)
         db.commit.assert_awaited_once()
 
     async def test_create_workspace_commit_failure_raises(self):
@@ -352,6 +355,89 @@ class TestWorkspaceRouter(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as ctx:
             await revoke_workspace_access(workspace_id=ws_id, user_id=self.user.id, user=self.user, db=db)
         self.assertEqual(ctx.exception.status_code, 400)
+
+    async def test_creator_can_delete_workspace(self):
+        db = AsyncMock()
+        workspace_id = uuid4()
+        db.get.return_value = Workspace(id=workspace_id, created_by=self.user.id)
+        access_result = MagicMock()
+        access_result.scalar_one_or_none.return_value = None
+        db.execute.return_value = access_result
+
+        result = await delete_workspace(workspace_id, self.user, db)
+
+        self.assertEqual(result["message"], "Workspace deleted successfully")
+        self.assertEqual(db.execute.await_count, 2)
+        db.commit.assert_awaited_once()
+
+    async def test_admin_can_delete_workspace(self):
+        db = AsyncMock()
+        workspace_id = uuid4()
+        db.get.return_value = Workspace(id=workspace_id, created_by=uuid4())
+        access_result = MagicMock()
+        access_result.scalar_one_or_none.return_value = WorkspaceAccess(permissions="admin")
+        db.execute.return_value = access_result
+
+        result = await delete_workspace(workspace_id, self.user, db)
+
+        self.assertEqual(result["message"], "Workspace deleted successfully")
+        db.commit.assert_awaited_once()
+
+    async def test_read_or_write_member_cannot_delete_workspace(self):
+        db = AsyncMock()
+        workspace_id = uuid4()
+        db.get.return_value = Workspace(id=workspace_id, created_by=uuid4())
+        access_result = MagicMock()
+        access_result.scalar_one_or_none.return_value = WorkspaceAccess(permissions="write")
+        db.execute.return_value = access_result
+
+        with self.assertRaises(HTTPException) as error:
+            await delete_workspace(workspace_id, self.user, db)
+
+        self.assertEqual(error.exception.status_code, 403)
+        db.commit.assert_not_awaited()
+
+    async def test_read_or_write_member_can_leave_and_locks_are_cleared(self):
+        db = AsyncMock()
+        workspace_id = uuid4()
+        db.get.return_value = Workspace(id=workspace_id, created_by=uuid4())
+        access = WorkspaceAccess(permissions="read")
+        access_result = MagicMock()
+        access_result.scalar_one_or_none.return_value = access
+        db.execute.return_value = access_result
+
+        result = await leave_workspace(workspace_id, self.user, db)
+
+        self.assertEqual(result["message"], "Workspace left successfully")
+        self.assertEqual(db.execute.await_count, 2)
+        db.delete.assert_awaited_once_with(access)
+        db.commit.assert_awaited_once()
+
+    async def test_creator_cannot_leave_workspace(self):
+        db = AsyncMock()
+        workspace_id = uuid4()
+        db.get.return_value = Workspace(id=workspace_id, created_by=self.user.id)
+
+        with self.assertRaises(HTTPException) as error:
+            await leave_workspace(workspace_id, self.user, db)
+
+        self.assertEqual(error.exception.status_code, 400)
+        db.execute.assert_not_awaited()
+        db.commit.assert_not_awaited()
+
+    async def test_admin_cannot_leave_workspace(self):
+        db = AsyncMock()
+        workspace_id = uuid4()
+        db.get.return_value = Workspace(id=workspace_id, created_by=uuid4())
+        access_result = MagicMock()
+        access_result.scalar_one_or_none.return_value = WorkspaceAccess(permissions="admin")
+        db.execute.return_value = access_result
+
+        with self.assertRaises(HTTPException) as error:
+            await leave_workspace(workspace_id, self.user, db)
+
+        self.assertEqual(error.exception.status_code, 403)
+        db.commit.assert_not_awaited()
 
 
 class TestCollectionCreation(unittest.IsolatedAsyncioTestCase):

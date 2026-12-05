@@ -6,6 +6,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRoute } from '@angular/router';
 import { of } from 'rxjs';
 import { signal } from '@angular/core';
+import { WorkspaceCollaborationService } from 'services/workspace-collaboration.service';
 
 describe('Collection', () => {
   let component: Collection;
@@ -39,6 +40,13 @@ describe('Collection', () => {
     selectCollection: () => ({ id: 'col-1' }),
     reloadWorkspaces: vi.fn(),
   };
+  const mockCollaboration = {
+    status: signal('connected'),
+    canEdit: vi.fn(() => true),
+    acquireLock: vi.fn(),
+    releaseLock: vi.fn(),
+    lockOwner: vi.fn(() => undefined),
+  };
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -55,7 +63,8 @@ describe('Collection', () => {
         {
           provide: GlobalSelectionStore,
           useValue: mockGlobalSelectionStore
-        }
+        },
+        {provide: WorkspaceCollaborationService, useValue: mockCollaboration},
       ]
     }).compileComponents();
 

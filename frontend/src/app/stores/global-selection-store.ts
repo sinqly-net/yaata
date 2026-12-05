@@ -97,6 +97,29 @@ export const GlobalSelectionStore = signalStore(
         selectedWorkspace: updatedSelected
       });
     },
+    removeWorkspace(workspaceId: UUID) {
+      const remainingWorkspaces = store.permittedWorkspaces().filter(access => access.workspace.id !== workspaceId);
+      const nextWorkspace = remainingWorkspaces[0];
+
+      if (nextWorkspace) {
+        patchState(store, {
+          permittedWorkspaces: remainingWorkspaces,
+          selectedWorkspace: nextWorkspace,
+          selectedCollection: nextWorkspace.workspace.collections?.[0],
+          isLoading: false,
+        });
+        store._router.navigate(['workspace', nextWorkspace.workspace.id]);
+        return;
+      }
+
+      patchState(store, {
+        permittedWorkspaces: [],
+        selectedWorkspace: undefined,
+        selectedCollection: undefined,
+        isLoading: false,
+      });
+      store._router.navigate(['/workspace']);
+    },
     addCollection(workspaceId: UUID, collection: Collection) {
       const addToWorkspace = (access: WorkspaceAccess): WorkspaceAccess => ({
         ...access,
@@ -131,6 +154,14 @@ export const GlobalSelectionStore = signalStore(
             selectedCollection: selectedCol,
             isLoading: false,
           });
+        } else {
+          patchState(store, {
+            permittedWorkspaces: [],
+            selectedWorkspace: undefined,
+            selectedCollection: undefined,
+            isLoading: false,
+          });
+          store._router.navigate(['/workspace']);
         }
       });
     }

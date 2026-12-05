@@ -6,18 +6,31 @@ import {provideHttpClientTesting} from '@angular/common/http/testing';
 import {of, throwError} from 'rxjs';
 import {Request} from 'types/Request';
 import {UUID} from 'types/UUID';
+import {signal} from '@angular/core';
+import {GlobalSelectionStore} from 'stores/global-selection-store';
+import {WorkspaceCollaborationService} from 'services/workspace-collaboration.service';
 
 describe('RequestModalComponent', () => {
   let component: RequestModalComponent;
   let fixture: ComponentFixture<RequestModalComponent>;
   let requestService: RequestService;
+  const collaboration = {
+    status: signal('connected'),
+    canEdit: vi.fn(() => true),
+    acquireLock: vi.fn(),
+    releaseLock: vi.fn(),
+    lockOwner: vi.fn(() => undefined),
+  };
 
   beforeEach(async () => {
+    collaboration.canEdit.mockReset().mockReturnValue(true);
     await TestBed.configureTestingModule({
       imports: [RequestModalComponent],
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
+        {provide: WorkspaceCollaborationService, useValue: collaboration},
+        {provide: GlobalSelectionStore, useValue: {selectedCollection: signal(undefined)}},
       ],
     }).compileComponents();
 
@@ -29,6 +42,17 @@ describe('RequestModalComponent', () => {
 
   it('should be closed initially', () => {
     expect(component.isOpen()).toBe(false);
+  });
+
+  it('does not save while a parent resource is locked by another editor', () => {
+    vi.spyOn(requestService, 'createRequest');
+    collaboration.canEdit.mockReturnValue(false);
+    component.openCreate('f-1' as UUID, []);
+    component.name.set('Blocked');
+
+    component.onSubmit();
+
+    expect(requestService.createRequest).not.toHaveBeenCalled();
   });
 
   it('distinguishes validation, external and fallback errors', () => {

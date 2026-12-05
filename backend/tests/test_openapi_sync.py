@@ -16,6 +16,9 @@ class TestOpenApiSync(unittest.IsolatedAsyncioTestCase):
         self.permission_patch = patch("router.folder.require_folder_access", new_callable=AsyncMock)
         self.require_access = self.permission_patch.start()
         self.addCleanup(self.permission_patch.stop)
+        self.lock_patch = patch("router.folder._ensure_folder_tree_unlocked", new_callable=AsyncMock)
+        self.ensure_unlocked = self.lock_patch.start()
+        self.addCleanup(self.lock_patch.stop)
         self.user = User(id=uuid.uuid4(), email="test@example.com", name="Test", created_at=datetime.now())
         self.root = Folder(
             id=uuid.uuid4(),

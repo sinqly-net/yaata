@@ -21,6 +21,7 @@ import {exportCollectionAsYaata} from 'utils/collection-transfer';
 import {OpenApiLinkModalComponent} from 'components/collection/openapi-link-modal/openapi-link-modal.component';
 import {orderFolders} from 'utils/tree-order';
 import {I18nPipe} from 'pipes/i18n.pipe';
+import {WorkspaceCollaborationService} from 'services/workspace-collaboration.service';
 
 @Component({
   selector: 'app-collection',
@@ -48,6 +49,7 @@ export class Collection {
   private readonly contextMenuService = inject(TreeContextMenuService);
   private readonly requestService = inject(RequestService);
   protected readonly requestMoveService = inject(RequestMoveService);
+  protected readonly collaboration = inject(WorkspaceCollaborationService);
   private readonly router = inject(Router);
   private readonly activatedRoute = inject(ActivatedRoute);
 

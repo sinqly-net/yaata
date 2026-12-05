@@ -44,6 +44,10 @@ export class RequestService {
     });
   }
 
+  getRequest(requestId: UUID): Observable<Request> {
+    return this.http.get<Request>(`${this.backendUrl}/request/${requestId}`, {withCredentials: true});
+  }
+
   updateRequest(requestId: UUID, payload: UpdateRequestPayload): Observable<Request> {
     return this.http.put<Request>(`${this.backendUrl}/request/${requestId}`, payload, {
       withCredentials: true

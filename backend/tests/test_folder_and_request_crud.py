@@ -11,7 +11,7 @@ from schemas.folder import FolderCreateDTO, FolderUpdateDTO
 from schemas.methode import HttpMethod
 from schemas.request import RequestCreateDTO, RequestUpdateDTO
 from router.folder import create_folder, update_folder, delete_folder, dissolve_folder
-from router.request import create_request, update_request, duplicate_request, delete_request
+from router.request import create_request, update_request, duplicate_request, delete_request, get_request
 
 
 class TestFolderAndRequestCRUD(unittest.IsolatedAsyncioTestCase):
@@ -20,6 +20,11 @@ class TestFolderAndRequestCRUD(unittest.IsolatedAsyncioTestCase):
             patch("router.folder.require_folder_access", new_callable=AsyncMock),
             patch("router.folder.require_collection_access", new_callable=AsyncMock),
             patch("router.request.require_folder_access", new_callable=AsyncMock),
+            patch("router.folder.get_collection_id_for_folder", new_callable=AsyncMock, return_value=uuid.uuid4()),
+            patch("router.request.get_collection_id_for_folder", new_callable=AsyncMock, return_value=uuid.uuid4()),
+            patch("router.folder.ensure_resource_unlocked", new_callable=AsyncMock),
+            patch("router.request.ensure_resource_unlocked", new_callable=AsyncMock),
+            patch("router.folder._ensure_folder_tree_unlocked", new_callable=AsyncMock),
         ]
         self.permissions = [
             permission_patch.start()
@@ -114,6 +119,22 @@ class TestFolderAndRequestCRUD(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.request_type, "http")
         self.mock_db.add.assert_called_once()
         self.mock_db.commit.assert_called_once()
+
+    async def test_get_request_requires_workspace_read_access(self):
+        request_id = uuid.uuid4()
+        request = Request(
+            id=request_id,
+            name="Readable",
+            folder_id=uuid.uuid4(),
+            method="GET",
+            created_at=datetime.now(),
+        )
+        self.mock_db.get.return_value = request
+
+        result = await get_request(request_id, self.user, self.mock_db)
+
+        self.assertIs(result, request)
+        self.permissions[2].assert_awaited_once_with(request.folder_id, self.user.id, self.mock_db)
 
     async def test_move_request_requires_write_access_to_source_and_target(self):
         request_id = uuid.uuid4()

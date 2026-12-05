@@ -9,6 +9,7 @@ import {draggable, dropTargetForElements} from '@atlaskit/pragmatic-drag-and-dro
 import {UUID} from 'types/UUID';
 import {getTreeDropPosition} from 'utils/tree-order';
 import {RequestMoveService} from 'services/request-move.service';
+import {WorkspaceCollaborationService} from 'services/workspace-collaboration.service';
 
 @Component({
   selector: 'app-request-item',
@@ -25,6 +26,7 @@ export class RequestItem implements AfterViewInit, OnDestroy {
 
   protected globalSelectionStore = inject(GlobalSelectionStore);
   protected currentRequestStore = inject(CurrentRequestStore);
+  protected readonly collaboration = inject(WorkspaceCollaborationService);
   private readonly contextMenuService = inject(TreeContextMenuService);
   private readonly requestMoveService = inject(RequestMoveService);
 

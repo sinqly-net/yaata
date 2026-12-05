@@ -1,9 +1,11 @@
-import {Component, inject, output, signal} from '@angular/core';
+import {Component, inject, OnDestroy, output, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {FolderService} from 'services/folder.service';
 import {UUID} from 'types/UUID';
 import {Folder} from 'types/Folder';
 import {I18nPipe} from 'pipes/i18n.pipe';
+import {GlobalSelectionStore} from 'stores/global-selection-store';
+import {CollaborationResourceType, WorkspaceCollaborationService} from 'services/workspace-collaboration.service';
 
 @Component({
   selector: 'app-folder-modal',
@@ -11,8 +13,10 @@ import {I18nPipe} from 'pipes/i18n.pipe';
   templateUrl: './folder-modal.component.html',
   styleUrl: './folder-modal.component.scss',
 })
-export class FolderModalComponent {
+export class FolderModalComponent implements OnDestroy {
   private readonly folderService = inject(FolderService);
+  private readonly selectionStore = inject(GlobalSelectionStore);
+  protected readonly collaboration = inject(WorkspaceCollaborationService);
 
   isOpen = signal<boolean>(false);
   mode = signal<'create' | 'rename'>('create');
@@ -25,10 +29,21 @@ export class FolderModalComponent {
   isLoading = signal<boolean>(false);
   errorMessage = signal<string | null>(null);
   errorKey = signal<string | null>(null);
+  private lockedResources: Array<{type: CollaborationResourceType; id: UUID}> = [];
 
   saved = output<Folder>();
 
+  ngOnDestroy(): void {
+    this.releaseLocks();
+  }
+
   openCreate(collectionId: UUID, parentFolder?: Folder) {
+    this.releaseLocks();
+    this.lockedResources = [
+      ...(parentFolder ? [{type: 'folder' as const, id: parentFolder.id}] : []),
+      {type: 'collection', id: collectionId},
+    ];
+    for (const resource of this.lockedResources) this.collaboration.acquireLock(resource.type, resource.id);
     this.mode.set('create');
     this.folderId.set(null);
     this.collectionId.set(collectionId);
@@ -42,6 +57,13 @@ export class FolderModalComponent {
   }
 
   openRename(folder: Folder) {
+    this.releaseLocks();
+    const collectionId = this.selectionStore.selectedCollection?.()?.id;
+    this.lockedResources = [
+      {type: 'folder', id: folder.id},
+      ...(collectionId ? [{type: 'collection' as const, id: collectionId}] : []),
+    ];
+    for (const resource of this.lockedResources) this.collaboration.acquireLock(resource.type, resource.id);
     this.mode.set('rename');
     this.folderId.set(folder.id);
     this.collectionId.set(null);
@@ -55,13 +77,32 @@ export class FolderModalComponent {
   }
 
   close() {
+    this.releaseLocks();
     this.isOpen.set(false);
     this.errorMessage.set(null);
     this.errorKey.set(null);
     this.isLoading.set(false);
   }
 
+  isReadOnly(): boolean {
+    return this.lockedResources.some(resource => !this.collaboration.canEdit(resource.type, resource.id));
+  }
+
+  lockedBy(): string | null {
+    for (const resource of this.lockedResources) {
+      const owner = this.collaboration.lockOwner(resource.type, resource.id);
+      if (owner && !owner.mine) return owner.userName;
+    }
+    return null;
+  }
+
+  private releaseLocks(): void {
+    for (const resource of this.lockedResources) this.collaboration.releaseLock(resource.type, resource.id);
+    this.lockedResources = [];
+  }
+
   onSubmit() {
+    if (this.isReadOnly()) return;
     const trimmedName = this.name().trim();
     this.errorMessage.set(null);
     this.errorKey.set(null);
@@ -91,7 +132,8 @@ export class FolderModalComponent {
         },
         error: (err) => {
           this.isLoading.set(false);
-          if (err?.error?.detail) this.errorMessage.set(err.error.detail);
+          if (err?.status === 423) this.errorKey.set('collection.collaboration.writeConflict');
+          else if (typeof err?.error?.detail === 'string') this.errorMessage.set(err.error.detail);
           else this.errorKey.set('collection.folder.createError');
         }
       });
@@ -107,7 +149,8 @@ export class FolderModalComponent {
         },
         error: (err) => {
           this.isLoading.set(false);
-          if (err?.error?.detail) this.errorMessage.set(err.error.detail);
+          if (err?.status === 423) this.errorKey.set('collection.collaboration.writeConflict');
+          else if (typeof err?.error?.detail === 'string') this.errorMessage.set(err.error.detail);
           else this.errorKey.set('collection.folder.renameError');
         }
       });

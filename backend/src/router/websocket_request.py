@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 from typing import Dict, Optional
 from uuid import UUID
@@ -23,6 +24,7 @@ from utils.token_refresh import ensure_fresh_token
 from utils.workspace_permissions import get_collection_id_for_folder, require_folder_access
 
 router = APIRouter(tags=["REQUEST"])
+logger = logging.getLogger(__name__)
 
 
 async def _close_policy(websocket: WebSocket) -> None:
@@ -35,12 +37,18 @@ async def request_websocket(
     request_id: UUID,
     environment_id: Optional[UUID] = None,
 ):
-    if not is_allowed_origin(websocket.headers.get("origin"), config.websocket_allowed_origins):
+    if not is_allowed_origin(
+        websocket.headers.get("origin"),
+        config.websocket_allowed_origins,
+        str(config.host),
+    ):
+        logger.warning("Request WebSocket rejected: origin is not allowed")
         await _close_policy(websocket)
         return
 
     session_id = websocket.cookies.get(config.session.cookie_name)
     if not session_id:
+        logger.warning("Request WebSocket rejected: session cookie is missing")
         await _close_policy(websocket)
         return
 
@@ -48,6 +56,7 @@ async def request_websocket(
         async with async_session_factory() as db:
             session = await db.get(DBSession, session_id)
             if not session or session.expires_at < datetime.now():
+                logger.warning("Request WebSocket rejected: session is invalid or expired")
                 await _close_policy(websocket)
                 return
             user_id = session.user_id
@@ -55,9 +64,15 @@ async def request_websocket(
 
             request = await db.get(DBRequest, request_id)
             if not request or request.request_type != "websocket":
+                logger.warning("Request WebSocket rejected: request is unavailable")
                 await _close_policy(websocket)
                 return
-            await require_folder_access(request.folder_id, user_id, db, write=True)
+            try:
+                await require_folder_access(request.folder_id, user_id, db, write=True)
+            except Exception:
+                logger.warning("Request WebSocket rejected: write access is unavailable")
+                await _close_policy(websocket)
+                return
 
             environment_variables: Dict[str, str] = {}
             var_cache = {}
@@ -87,6 +102,7 @@ async def request_websocket(
             headers = websocket_headers(resolved_headers)
             allowed_hosts = config.websocket_allowed_hosts
     except Exception:
+        logger.warning("Request WebSocket rejected: request or environment validation failed")
         await _close_policy(websocket)
         return
 

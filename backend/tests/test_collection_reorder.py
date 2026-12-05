@@ -45,6 +45,12 @@ class TestCollectionReorder(unittest.IsolatedAsyncioTestCase):
         )
         self.folder_collection = self.folder_access_patch.start()
         self.addCleanup(self.folder_access_patch.stop)
+        self.lock_patch = patch(
+            "router.collection.ensure_resource_unlocked",
+            new_callable=AsyncMock,
+        )
+        self.ensure_unlocked = self.lock_patch.start()
+        self.addCleanup(self.lock_patch.stop)
 
     async def test_reorders_mixed_folders_and_requests(self):
         now = datetime.now()

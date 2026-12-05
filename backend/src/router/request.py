@@ -19,7 +19,8 @@ from schemas.request_execute import RequestExecuteDTO
 from schemas.request_history import RequestHistoryDTO
 from services.request_execution_service import RequestExecutionService
 from utils.current_user import get_current_user
-from utils.workspace_permissions import require_folder_access
+from utils.workspace_permissions import get_collection_id_for_folder, require_folder_access
+from services.workspace_collaboration_service import ensure_resource_unlocked
 
 router = APIRouter(prefix="/request", tags=["REQUEST"])
 
@@ -51,6 +52,9 @@ async def create_request(
     if not folder:
         raise HTTPException(status_code=404, detail="Target folder not found")
     await require_folder_access(folder.id, user.id, db, write=True)
+    collection_id = await get_collection_id_for_folder(folder.id, db)
+    await ensure_resource_unlocked("collection", collection_id, user.id, db)
+    await ensure_resource_unlocked("folder", folder.id, user.id, db)
 
     method_val = dto.method.value if hasattr(dto.method, 'value') else (dto.method or "GET")
 
@@ -113,6 +117,19 @@ async def get_request_history(
     return await RequestExecutionService.get_history_for_request(request_id, db, user.id)
 
 
+@router.get("/{request_id}", response_model=RequestDTO)
+async def get_request(
+    request_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    request = await db.get(DBRequest, request_id)
+    if not request:
+        raise HTTPException(status_code=404, detail="Request not found")
+    await require_folder_access(request.folder_id, user.id, db)
+    return request
+
+
 @router.get("/history/{history_id}", response_model=RequestHistoryDTO)
 async def get_history_detail(
     history_id: UUID,
@@ -142,6 +159,25 @@ async def update_request(
     if not db_req:
         raise HTTPException(status_code=404, detail="Request not found")
     await require_folder_access(db_req.folder_id, user.id, db, write=True)
+    collection_id = await get_collection_id_for_folder(db_req.folder_id, db)
+    target_folder = None
+    target_collection_id = None
+    if hasattr(dto, 'folder_id') and dto.folder_id is not None:
+        target_folder = await db.get(Folder, dto.folder_id)
+        if not target_folder:
+            raise HTTPException(status_code=404, detail="Target folder not found")
+        await require_folder_access(target_folder.id, user.id, db, write=True)
+        target_collection_id = await get_collection_id_for_folder(target_folder.id, db)
+
+    for current_collection_id in sorted({value for value in (collection_id, target_collection_id) if value}, key=str):
+        await ensure_resource_unlocked("collection", current_collection_id, user.id, db)
+    folder_ids_to_lock = {db_req.folder_id}
+    if target_folder:
+        folder_ids_to_lock.add(target_folder.id)
+    for folder_id in sorted(folder_ids_to_lock, key=str):
+        await ensure_resource_unlocked("folder", folder_id, user.id, db)
+
+    await ensure_resource_unlocked("request", db_req.id, user.id, db)
 
     if dto.name is not None:
         db_req.name = dto.name.strip()
@@ -163,10 +199,6 @@ async def update_request(
     if getattr(dto, "mqtt_config", None) is not None:
         db_req.mqtt_config = dto.mqtt_config.model_dump(mode="json")
     if hasattr(dto, 'folder_id') and dto.folder_id is not None:
-        folder = await db.get(Folder, dto.folder_id)
-        if not folder:
-            raise HTTPException(status_code=404, detail="Target folder not found")
-        await require_folder_access(folder.id, user.id, db, write=True)
         db_req.folder_id = dto.folder_id
 
     db_req.updated_at = datetime.now()
@@ -188,6 +220,9 @@ async def duplicate_request(
     if not orig:
         raise HTTPException(status_code=404, detail="Request not found")
     await require_folder_access(orig.folder_id, user.id, db, write=True)
+    collection_id = await get_collection_id_for_folder(orig.folder_id, db)
+    await ensure_resource_unlocked("collection", collection_id, user.id, db)
+    await ensure_resource_unlocked("folder", orig.folder_id, user.id, db)
 
     clone = DBRequest(
         id=uuid.uuid4(),
@@ -223,6 +258,10 @@ async def delete_request(
     if not db_req:
         raise HTTPException(status_code=404, detail="Request not found")
     await require_folder_access(db_req.folder_id, user.id, db, write=True)
+    collection_id = await get_collection_id_for_folder(db_req.folder_id, db)
+    await ensure_resource_unlocked("collection", collection_id, user.id, db)
+    await ensure_resource_unlocked("folder", db_req.folder_id, user.id, db)
+    await ensure_resource_unlocked("request", db_req.id, user.id, db)
 
     histories_res = await db.execute(select(RequestHistory).where(RequestHistory.request_id == request_id))
     for hist in histories_res.scalars().all():

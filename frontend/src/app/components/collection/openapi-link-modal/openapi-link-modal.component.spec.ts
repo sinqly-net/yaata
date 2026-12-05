@@ -6,6 +6,9 @@ import {Folder} from 'types/Folder';
 import {UUID} from 'types/UUID';
 import {OpenApiLinkModalComponent} from './openapi-link-modal.component';
 import {ImportError} from 'utils/import-diagnostics';
+import {signal} from '@angular/core';
+import {GlobalSelectionStore} from 'stores/global-selection-store';
+import {WorkspaceCollaborationService} from 'services/workspace-collaboration.service';
 
 describe('OpenApiLinkModalComponent', () => {
   let fixture: ComponentFixture<OpenApiLinkModalComponent>;
@@ -20,11 +23,22 @@ describe('OpenApiLinkModalComponent', () => {
     created_at: new Date(),
     updated_at: new Date(),
   };
+  const collaboration = {
+    status: signal('connected'),
+    canEdit: vi.fn(() => true),
+    acquireLock: vi.fn(),
+    releaseLock: vi.fn(),
+    lockOwner: vi.fn(() => undefined),
+  };
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [OpenApiLinkModalComponent],
-      providers: [FolderService],
+      providers: [
+        FolderService,
+        {provide: GlobalSelectionStore, useValue: {selectedCollection: signal({id: 'collection-1'})}},
+        {provide: WorkspaceCollaborationService, useValue: collaboration},
+      ],
     }).compileComponents();
     folderService = TestBed.inject(FolderService);
     fixture = TestBed.createComponent(OpenApiLinkModalComponent);

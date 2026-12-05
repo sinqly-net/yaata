@@ -6,18 +6,29 @@ import {provideHttpClientTesting} from '@angular/common/http/testing';
 import {of, throwError} from 'rxjs';
 import {Folder} from 'types/Folder';
 import {UUID} from 'types/UUID';
+import {signal} from '@angular/core';
+import {WorkspaceCollaborationService} from 'services/workspace-collaboration.service';
 
 describe('FolderModalComponent', () => {
   let component: FolderModalComponent;
   let fixture: ComponentFixture<FolderModalComponent>;
   let folderService: FolderService;
+  const collaboration = {
+    status: signal('connected'),
+    canEdit: vi.fn(() => true),
+    acquireLock: vi.fn(),
+    releaseLock: vi.fn(),
+    lockOwner: vi.fn(() => undefined),
+  };
 
   beforeEach(async () => {
+    collaboration.canEdit.mockReset().mockReturnValue(true);
     await TestBed.configureTestingModule({
       imports: [FolderModalComponent],
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
+        {provide: WorkspaceCollaborationService, useValue: collaboration},
       ],
     }).compileComponents();
 
@@ -29,6 +40,17 @@ describe('FolderModalComponent', () => {
 
   it('should be closed initially', () => {
     expect(component.isOpen()).toBe(false);
+  });
+
+  it('does not save while another editor owns the folder lock', () => {
+    vi.spyOn(folderService, 'createFolder');
+    collaboration.canEdit.mockReturnValue(false);
+    component.openCreate('col-1' as UUID);
+    component.name.set('Blocked');
+
+    component.onSubmit();
+
+    expect(folderService.createFolder).not.toHaveBeenCalled();
   });
 
   it('distinguishes validation, external and fallback errors', () => {

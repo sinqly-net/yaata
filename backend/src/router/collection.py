@@ -26,6 +26,7 @@ from utils.workspace_permissions import (
     require_collection_access,
     require_workspace_access,
 )
+from services.workspace_collaboration_service import ensure_resource_unlocked
 
 router = APIRouter(prefix="/collection", tags=["COLLECTION"])
 
@@ -188,6 +189,7 @@ async def reorder_collection_item(
     db: AsyncSession = Depends(get_db),
 ):
     collection = await require_collection_access(collection_id, user.id, db, write=True)
+    await ensure_resource_unlocked("collection", collection_id, user.id, db)
     await db.execute(select(Collection.id).where(Collection.id == collection_id).with_for_update())
 
     if data.item_type == "folder":
@@ -219,6 +221,14 @@ async def reorder_collection_item(
         target_collection_id = await get_collection_id_for_folder(data.target_parent_id, db)
         if target_collection_id != collection_id:
             raise HTTPException(status_code=400, detail="Target folder must belong to this collection")
+
+    folder_ids_to_lock = {folder_id for folder_id in (source_parent_id, data.target_parent_id) if folder_id is not None}
+    if data.item_type == "folder":
+        folder_ids_to_lock.add(item.id)
+    for folder_id in sorted(folder_ids_to_lock, key=str):
+        await ensure_resource_unlocked("folder", folder_id, user.id, db)
+    if data.item_type == "request":
+        await ensure_resource_unlocked("request", item.id, user.id, db)
 
     source_items = await _get_ordered_siblings(collection_id, source_parent_id, db)
     if item not in source_items:

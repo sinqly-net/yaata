@@ -1,3 +1,30 @@
+@if (currenRequestStore.id() && collaboration.status() !== 'connected') {
+  <div role="status" class="mb-2 rounded-lg border border-amber-800/70 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+    {{ 'collection.collaboration.requestOffline' | i18n }}
+  </div>
+} @else if (currenRequestStore.isStale()) {
+  <div role="status" class="mb-2 flex items-center justify-between gap-3 rounded-lg border border-amber-800/70 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+    <span>{{ (requestRefreshFailed() ? 'collection.collaboration.refreshFailed' : 'collection.collaboration.stale') | i18n }}</span>
+    <button type="button" (click)="reloadCurrentRequest()" [disabled]="isReloadingRequest() || !canRefreshRequest()" class="shrink-0 rounded-lg border border-amber-700/70 px-2.5 py-1 text-[11px] font-medium hover:bg-amber-900/50 disabled:cursor-not-allowed disabled:opacity-50">
+      {{ (isReloadingRequest() ? 'collection.collaboration.connecting' : 'collection.collaboration.refresh') | i18n }}
+    </button>
+  </div>
+} @else if (collaboration.lockOwner('request', currenRequestStore.id()); as lock) {
+  @if (!lock.mine) {
+    <div role="status" class="mb-2 rounded-lg border border-amber-800/70 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+      {{ 'collection.collaboration.readOnly' | i18n: {userName: lock.userName} }}
+    </div>
+  } @else if (isReadOnly()) {
+    <div role="status" class="mb-2 rounded-lg border border-amber-800/70 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+      {{ 'collection.collaboration.requestPending' | i18n }}
+    </div>
+  }
+} @else if (currenRequestStore.id() && collaboration.status() === 'connected' && isReadOnly()) {
+  <div role="status" class="mb-2 rounded-lg border border-amber-800/70 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+    {{ 'collection.collaboration.requestPending' | i18n }}
+  </div>
+}
+<fieldset [disabled]="isReadOnly()" class="h-full min-h-0 min-w-0 w-full border-0 p-0">
 @if (currenRequestStore.request_type() === 'websocket') {
   <app-websocket-request class="h-full min-h-0 w-full"></app-websocket-request>
 } @else if (currenRequestStore.request_type() === 'kafka') {
@@ -60,3 +87,4 @@
   </section>
 </div>
 }
+</fieldset>

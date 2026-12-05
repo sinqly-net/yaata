@@ -1,4 +1,4 @@
-import {Component, computed, inject, signal} from '@angular/core';
+import {Component, computed, inject, OnDestroy, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {CollectionTransferService, CollectionImportError} from 'services/collection-transfer.service';
@@ -7,6 +7,7 @@ import {UUID} from 'types/UUID';
 import {parseCollectionImportJson, parseCurlImport, ParsedCollection, TransferItem} from 'utils/collection-transfer';
 import {I18nPipe} from 'pipes/i18n.pipe';
 import {ImportError, ImportParams} from 'utils/import-diagnostics';
+import {WorkspaceCollaborationService} from 'services/workspace-collaboration.service';
 
 interface FolderOption {
   id: UUID;
@@ -18,9 +19,11 @@ interface FolderOption {
   imports: [FormsModule, I18nPipe],
   templateUrl: './collection-transfer-modal.component.html',
 })
-export class CollectionTransferModalComponent {
+export class CollectionTransferModalComponent implements OnDestroy {
   private readonly globalSelectionStore = inject(GlobalSelectionStore);
   private readonly transferService = inject(CollectionTransferService);
+  protected readonly collaboration = inject(WorkspaceCollaborationService);
+  private lockedCollectionId: UUID | null = null;
 
   readonly isOpen = signal(false);
   readonly source = signal<'curl' | 'file'>('curl');
@@ -41,9 +44,16 @@ export class CollectionTransferModalComponent {
   readonly requestCount = computed(() => this.countItems(this.parsed()?.items ?? [], 'request'));
   readonly folderCount = computed(() => this.countItems(this.parsed()?.items ?? [], 'folder'));
 
+  ngOnDestroy(): void {
+    this.releaseLock();
+  }
+
   open(): void {
     const collection = this.globalSelectionStore.selectedCollection?.();
-    if (!collection) return;
+    if (!collection || !this.collaboration.canEdit('collection', collection.id)) return;
+    this.releaseLock();
+    this.lockedCollectionId = collection.id;
+    this.collaboration.acquireLock('collection', collection.id);
 
     this.source.set('curl');
     this.curlText.set('');
@@ -64,7 +74,17 @@ export class CollectionTransferModalComponent {
 
   close(): void {
     if (this.isLoading()) return;
+    this.releaseLock();
     this.isOpen.set(false);
+  }
+
+  isReadOnly(): boolean {
+    return !this.collaboration.canEdit('collection', this.lockedCollectionId);
+  }
+
+  lockedBy(): string | null {
+    const owner = this.collaboration.lockOwner('collection', this.lockedCollectionId);
+    return owner && !owner.mine ? owner.userName : null;
   }
 
   setSource(source: 'curl' | 'file'): void {
@@ -116,6 +136,7 @@ export class CollectionTransferModalComponent {
   }
 
   async importItems(): Promise<void> {
+    if (this.isReadOnly()) return;
     const parsed = this.parsed();
     const collectionId = this.globalSelectionStore.selectedCollection?.()?.id;
     if (!parsed || !collectionId) return;
@@ -143,14 +164,15 @@ export class CollectionTransferModalComponent {
         this.destination() === 'collection',
       );
       this.globalSelectionStore.reloadWorkspaces(collectionId);
+      this.releaseLock();
       this.isOpen.set(false);
     } catch (error) {
       this.globalSelectionStore.reloadWorkspaces(collectionId);
       const completed = error instanceof CollectionImportError ? error.completed : {folders: 0, requests: 0};
       const originalError = error instanceof CollectionImportError ? error.originalError : error;
-      const detail = (originalError as {error?: {detail?: string}; message?: string} | null)?.error?.detail
-        ?? (originalError as {message?: string} | null)?.message;
-      this.errorKey.set('collection.transfer.importFailed');
+      const response = originalError as {status?: number; error?: {detail?: string}; message?: string} | null;
+      const detail = (typeof response?.error?.detail === 'string' ? response.error.detail : null) ?? response?.message;
+      this.errorKey.set(response?.status === 423 ? 'collection.collaboration.writeConflict' : 'collection.transfer.importFailed');
       this.partialImport.set(completed.folders || completed.requests ? completed : null);
       this.errorMessage.set(detail ?? null);
     } finally {
@@ -163,6 +185,11 @@ export class CollectionTransferModalComponent {
       const name = parent ? `${parent} / ${folder.name}` : folder.name;
       return [{id: folder.id, name}, ...this.flattenFolders(folder.folders ?? [], name)];
     });
+  }
+
+  private releaseLock(): void {
+    this.collaboration.releaseLock('collection', this.lockedCollectionId);
+    this.lockedCollectionId = null;
   }
 
   private countItems(items: TransferItem[], type: TransferItem['type']): number {

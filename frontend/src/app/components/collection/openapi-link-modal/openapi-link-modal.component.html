@@ -16,6 +16,17 @@
       </header>
 
       <div class="space-y-4 p-5">
+        @if (isReadOnly()) {
+          <div role="status" class="rounded-lg border border-amber-800/70 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+            @if (collaboration.status() !== 'connected') {
+              {{ 'collection.collaboration.resourceOffline' | i18n }}
+            } @else if (lockedBy(); as userName) {
+              {{ 'collection.collaboration.lockedBy' | i18n: {userName} }}
+            } @else {
+              {{ 'collection.collaboration.lockPending' | i18n }}
+            }
+          </div>
+        }
         @if (errorMessage() || errorKey()) {
           <div role="alert" class="rounded-lg border border-rose-800/70 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">@if (errorKey(); as key) { {{ key | i18n: errorParams() }} } @else { {{ errorMessage() }} }</div>
         }
@@ -32,7 +43,7 @@
           name="openapiUrl"
           autocomplete="url"
           placeholder="https://api.example.com/openapi.json"
-          [disabled]="isLoading()"
+          [disabled]="isLoading() || isReadOnly()"
           class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 disabled:opacity-60"
         />
 
@@ -44,17 +55,17 @@
         <footer class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-4">
           <div>
             @if (hasLinkedUrl()) {
-              <button type="button" (click)="unlink()" [disabled]="isLoading()" class="rounded-lg px-3 py-2 text-xs text-rose-300 hover:bg-rose-950/50 disabled:opacity-50">{{ 'collection.openapi.unlink' | i18n }}</button>
+              <button type="button" (click)="unlink()" [disabled]="isLoading() || isReadOnly()" class="rounded-lg px-3 py-2 text-xs text-rose-300 hover:bg-rose-950/50 disabled:opacity-50">{{ 'collection.openapi.unlink' | i18n }}</button>
             }
           </div>
           <div class="flex items-center gap-2">
             <button type="button" (click)="close()" [disabled]="isLoading()" class="rounded-lg bg-slate-800 px-3 py-2 text-xs text-slate-300 hover:bg-slate-700 disabled:opacity-50">{{ 'collection.common.close' | i18n }}</button>
             @if (!urlIsUnchanged()) {
-              <button type="button" (click)="saveLink()" [disabled]="isLoading() || !isValidUrl()" class="rounded-lg bg-sky-600 px-3 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="button" (click)="saveLink()" [disabled]="isLoading() || isReadOnly() || !isValidUrl()" class="rounded-lg bg-sky-600 px-3 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50">
                 {{ (hasLinkedUrl() ? 'collection.openapi.changeUrl' : 'collection.openapi.link') | i18n }}
               </button>
             } @else {
-              <button type="button" (click)="synchronize()" [disabled]="isLoading()" class="rounded-lg bg-sky-600 px-3 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="button" (click)="synchronize()" [disabled]="isLoading() || isReadOnly()" class="rounded-lg bg-sky-600 px-3 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50">
                 {{ (isLoading() ? 'collection.openapi.syncing' : 'collection.openapi.sync') | i18n }}
               </button>
             }

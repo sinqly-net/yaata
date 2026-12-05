@@ -8,6 +8,7 @@ import {RequestMoveService} from 'services/request-move.service';
 import {getTreeDropPosition, orderTreeItems} from 'utils/tree-order';
 import {UUID} from 'types/UUID';
 import {I18nPipe} from 'pipes/i18n.pipe';
+import {WorkspaceCollaborationService} from 'services/workspace-collaboration.service';
 
 @Component({
   selector: 'app-folder-tree',
@@ -20,6 +21,7 @@ import {I18nPipe} from 'pipes/i18n.pipe';
 })
 export class FolderTree implements AfterViewInit, OnDestroy {
   globalSelectionStore = inject(GlobalSelectionStore);
+  protected readonly collaboration = inject(WorkspaceCollaborationService);
   private readonly contextMenuService = inject(TreeContextMenuService);
   private readonly requestMoveService = inject(RequestMoveService);
 

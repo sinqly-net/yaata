@@ -7,3 +7,4 @@ from .session import *
 from .user import *
 from .workspace import *
 from .workspace_access import *
+from .workspace_edit_lock import *

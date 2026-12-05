@@ -29,6 +29,18 @@
       </header>
 
       <div class="max-h-[calc(90vh-72px)] space-y-4 overflow-y-auto p-5">
+        @if (isReadOnly()) {
+          <div role="status" class="rounded-lg border border-amber-800/70 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+            @if (collaboration.status() !== 'connected') {
+              {{ 'collection.collaboration.resourceOffline' | i18n }}
+            } @else if (lockedBy(); as userName) {
+              {{ 'collection.collaboration.lockedBy' | i18n: {userName} }}
+            } @else {
+              {{ 'collection.collaboration.lockPending' | i18n }}
+            }
+          </div>
+        }
+        <fieldset [disabled]="isReadOnly()" class="contents">
         <div class="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -197,12 +209,13 @@
           <button
             type="button"
             (click)="importItems()"
-            [disabled]="!parsed() || isLoading() || (destination() === 'new' && !newFolderName().trim()) || (destination() === 'existing' && !targetFolderId())"
+            [disabled]="!parsed() || isLoading() || isReadOnly() || (destination() === 'new' && !newFolderName().trim()) || (destination() === 'existing' && !targetFolderId())"
             class="rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-sky-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
           >
             {{ (isLoading() ? 'collection.transfer.importing' : 'collection.transfer.import') | i18n }}
           </button>
         </footer>
+        </fieldset>
       </div>
     </section>
   </div>

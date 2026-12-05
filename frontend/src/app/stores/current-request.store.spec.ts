@@ -47,6 +47,16 @@ describe('CurrentRequestStore streaming', () => {
     expect(store.result()).toEqual(history);
   });
 
+  it('marks a request stale until an explicit fresh version is selected', () => {
+    store.markStale();
+    expect(store.isStale()).toBe(true);
+
+    store.setRequest({...request, url: 'https://updated.example.test'});
+
+    expect(store.isStale()).toBe(false);
+    expect(store.url()).toBe('https://updated.example.test');
+  });
+
   it('distinguishes cancellation from errors and ignores stale events after switching requests', () => {
     store.sendRequest();
     frames.next({type: 'start', status_code: 200, headers: {}});

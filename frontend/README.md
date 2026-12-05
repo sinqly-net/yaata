@@ -62,11 +62,17 @@ Angular CLI does not come with an end-to-end testing framework by default. You c
 
 ## WebSocket requests
 
-WebSocket requests use a backend proxy so session cookies, request headers, and variable values aren't sent to the target by the browser. The browser connection uses the authenticated session cookie and requires an exact `Origin` match in the backend's `websocket_allowed_origins` configuration; configure the deployed frontend origin there (don't use `*`).
+WebSocket requests use a backend proxy so session cookies, request headers, and variable values aren't sent to the target by the browser. The browser connection uses the authenticated session cookie and requires an exact `Origin` match. The origin of the configured public `host` is allowed automatically (scheme, hostname, and port; any URL path is ignored); add other frontend origins to `websocket_allowed_origins` (don't use `*`). This check uses the configured host, not client-supplied `Host` or forwarded headers. A reverse proxy must forward WebSocket upgrade requests.
 
 The proxy allows publicly routable targets by default and pins the resolved IP for the connection. Private/local targets are rejected unless their exact hostname or IP is explicitly listed in `websocket_allowed_hosts`; the development `backend/config.yaml` allows loopback targets for local testing. Use `wss://` for remote services, especially when request headers contain credentials.
 
 Only text messages are supported, each message is limited to 1 MiB, the in-memory message log is capped at 200 entries / 2 MiB, and the per-process proxy limit is 32 concurrent connections. Messages are held in the view only and aren't written to HTTP request history. Environment and request-history variables in the URL, handshake headers, or sent text are resolved server-side.
+
+## Workspace collaboration
+
+When a workspace is selected, the browser opens an authenticated collaboration WebSocket using the session cookie and the same exact-origin validation as the request proxy. The configured public `host` origin is allowed automatically; list any additional frontend origins under `websocket_allowed_origins`. The connection exchanges only edit-lock metadata and workspace revision numbers, not request bodies or environment values. Request, folder, and collection edit locks are shared through the database, renewed every 15 seconds, and expire after 45 seconds if a client disappears. The backend rejects writes to resources locked by another user with HTTP `423`; lock checks cover request and folder CRUD, collection reordering, and OpenAPI synchronization. Other connected clients reload workspace data after database revisions change; an already-open request editor keeps its local draft.
+
+Apply migration `V12__workspace_collaboration.sql` before deploying this feature. Collaboration status is shown in the collection view; if its WebSocket is unavailable, editing is disabled to avoid uncoordinated writes.
 
 ## HTTP streaming responses
 

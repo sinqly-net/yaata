@@ -18,7 +18,8 @@ export interface StreamResult {
 
 const MAX_STREAM_TEXT = 256 * 1024;
 
-interface CurrentRequestState extends Request {
+interface CurrentRequestState extends Omit<Request, 'folder_id'> {
+  folderId: UUID | null;
   request_type: RequestType;
   isExecuting: boolean;
   result: RequestHistory | null;
@@ -26,11 +27,13 @@ interface CurrentRequestState extends Request {
   isHistoryLoading: boolean;
   selectedHistoryId: UUID | null;
   errorMessage: string | null;
+  isStale: boolean;
   stream: StreamResult | null;
 }
 
 const initialState: CurrentRequestState = {
   id: '',
+  folderId: null,
   created_at: new Date(),
   updated_at: undefined,
   name: '',
@@ -48,6 +51,7 @@ const initialState: CurrentRequestState = {
   isHistoryLoading: false,
   selectedHistoryId: null,
   errorMessage: null,
+  isStale: false,
   stream: null,
 };
 
@@ -62,12 +66,15 @@ export const CurrentRequestStore = signalStore(
   withMethods(store => ({
     setRequest(request: Request) {
       this.cancelExecution();
+      const {folder_id, ...requestData} = request;
       patchState(store, {
-        ...request,
+        ...requestData,
+        folderId: folder_id ?? null,
         request_type: request.request_type ?? 'http',
         result: null,
         selectedHistoryId: null,
         errorMessage: null,
+        isStale: false,
         stream: null,
       });
 
@@ -98,6 +105,7 @@ export const CurrentRequestStore = signalStore(
       this.cancelExecution();
       patchState(store, {
         id: '',
+        folderId: null,
         name: '',
         url: '',
         body: {},
@@ -108,8 +116,13 @@ export const CurrentRequestStore = signalStore(
         executionHistory: [],
         selectedHistoryId: null,
         errorMessage: null,
+        isStale: false,
         stream: null,
       });
+    },
+
+    markStale() {
+      if (store.id()) patchState(store, {isStale: true});
     },
 
     loadHistory(requestId?: UUID) {

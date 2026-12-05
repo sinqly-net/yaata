@@ -41,6 +41,12 @@
     {{ request().name }}
   </span>
 
+  @if (collaboration.lockOwner('request', request().id); as lock) {
+    @if (!lock.mine) {
+      <span class="shrink-0 rounded border border-amber-700/70 bg-amber-950/60 px-1 py-0.5 text-[9px] text-amber-200" [title]="'collection.collaboration.lockedBy' | i18n: {userName: lock.userName}">{{ lock.userName }}</span>
+    }
+  }
+
   <!-- Quick Options Trigger on Hover -->
   <span
     (click)="$event.stopPropagation(); onContextMenu($event)"

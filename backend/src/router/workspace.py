@@ -4,7 +4,7 @@ from typing import List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -12,6 +12,7 @@ from models import User, get_db
 from models.collection import Collection
 from models.workspace import Workspace
 from models.workspace_access import WorkspaceAccess
+from models.workspace_edit_lock import WorkspaceEditLock
 from schemas.user import UserDTO
 from schemas.workspace import WorkspaceAccessDTO, WorkspaceCreateDTO, WorkspaceUpdateDTO, WorkspaceDTO
 from schemas.workspace_access import WorkspaceAccessRights, ShareWorkspaceRequest, WorkspaceMemberDTO
@@ -25,6 +26,8 @@ async def get_workspaces_with_access(user: User = Depends(get_current_user), db:
     """
     Returns a list of all workspaces the requesting user has access to.
     """
+    for access in user.workspaces:
+        await access.workspace.awaitable_attrs.creation_user
     return user.workspaces
 
 
@@ -129,6 +132,77 @@ async def update_workspace(
     await db.commit()
     await db.refresh(workspace)
     return workspace
+
+
+@router.delete("/{workspace_id}")
+async def delete_workspace(
+    workspace_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Deletes a workspace when requested by its creator or an admin."""
+    workspace = await db.get(Workspace, workspace_id)
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+
+    access_res = await db.execute(
+        select(WorkspaceAccess).where(
+            and_(
+                WorkspaceAccess.workspace_id == workspace_id,
+                WorkspaceAccess.user_id == user.id
+            )
+        )
+    )
+    access = access_res.scalar_one_or_none()
+    is_owner = workspace.created_by == user.id
+    is_admin = access is not None and access.permissions == WorkspaceAccessRights.ADMIN.value
+    if not (is_owner or is_admin):
+        raise HTTPException(status_code=403, detail="Not authorized to delete this workspace")
+
+    await db.execute(delete(Workspace).where(Workspace.id == workspace_id))
+    await db.commit()
+    return {"message": "Workspace deleted successfully"}
+
+
+@router.delete("/{workspace_id}/leave")
+async def leave_workspace(
+    workspace_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Removes the requesting user's access to a workspace."""
+    workspace = await db.get(Workspace, workspace_id)
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    if workspace.created_by == user.id:
+        raise HTTPException(status_code=400, detail="The workspace creator cannot leave their workspace")
+
+    access_res = await db.execute(
+        select(WorkspaceAccess).where(
+            and_(
+                WorkspaceAccess.workspace_id == workspace_id,
+                WorkspaceAccess.user_id == user.id
+            )
+        )
+    )
+    access = access_res.scalar_one_or_none()
+    if access is None or access.permissions not in [
+        WorkspaceAccessRights.READ.value,
+        WorkspaceAccessRights.WRITE.value
+    ]:
+        raise HTTPException(status_code=403, detail="Not authorized to leave this workspace")
+
+    await db.execute(
+        delete(WorkspaceEditLock).where(
+            and_(
+                WorkspaceEditLock.workspace_id == workspace_id,
+                WorkspaceEditLock.user_id == user.id
+            )
+        )
+    )
+    await db.delete(access)
+    await db.commit()
+    return {"message": "Workspace left successfully"}
 
 
 @router.post("/{workspace_id}/share", response_model=WorkspaceMemberDTO)

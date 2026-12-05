@@ -1,6 +1,19 @@
 <!-- Top Collection Selection Bar -->
 <div class="mb-3 shrink-0">
   <app-collection-selection></app-collection-selection>
+  @if (collaboration.status() !== 'connected') {
+    <div role="status" class="mt-1 rounded-lg border border-amber-800/60 bg-amber-950/30 px-2.5 py-1.5 text-[10px] text-amber-200">
+      {{ (collaboration.status() === 'connecting' ? 'collection.collaboration.connecting' : 'collection.collaboration.disconnected') | i18n }}
+    </div>
+  } @else if (globalSelectionStore.selectedCollection?.()?.id; as collectionId) {
+    @if (collaboration.lockOwner('collection', collectionId); as lock) {
+      @if (!lock.mine) {
+        <div role="status" class="mt-1 rounded-lg border border-amber-800/60 bg-amber-950/30 px-2.5 py-1.5 text-[10px] text-amber-200">
+          {{ 'collection.collaboration.lockedBy' | i18n: {userName: lock.userName} }}
+        </div>
+      }
+    }
+  }
 </div>
 
 <!-- Main Workspace Body: Sidebar + Request Panels -->

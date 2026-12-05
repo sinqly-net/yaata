@@ -14,6 +14,8 @@ import {CollectionEnvironmentModalComponent} from './collection-environment-moda
 import {EnvironmentSelectionService} from 'services/environment-selection.service';
 import {Observable} from 'rxjs';
 import {CollectionEnvironment} from 'types/CollectionEnvironment';
+import {Auth} from 'services/auth';
+import {throwError} from 'rxjs';
 
 describe('CollectionSelection', () => {
   let component: CollectionSelection;
@@ -22,19 +24,24 @@ describe('CollectionSelection', () => {
   const workspace = {
     id: 'ws-1',
     name: 'Test Workspace',
+    created_by: 'owner-1',
     collections: [{id: 'col-1', name: 'Users', folders: []}],
   };
   const mockGlobalStore = {
-    selectedWorkspace: signal({id: 'access-1', workspace}),
+    selectedWorkspace: signal({id: 'access-1', permissions: 'write', workspace}),
     selectedCollection: signal(workspace.collections[0]),
     selectCollection: vi.fn((id: string) => workspace.collections.find(collection => collection.id === id)),
+    removeWorkspace: vi.fn(),
   };
   const mockWorkspaceService = {
     getWorkspaceAccess: vi.fn(() => of([])),
     updateWorkspace: vi.fn(() => of(workspace)),
     shareWorkspace: vi.fn(() => of({})),
     revokeWorkspaceAccess: vi.fn(() => of({})),
+    deleteWorkspace: vi.fn(() => of({message: 'deleted'})),
+    leaveWorkspace: vi.fn(() => of({message: 'left'})),
   };
+  const mockAuth = {currentUser: {id: 'member-1'}};
   const mockCollectionService = {
     createCollection: vi.fn(),
     getEnvironments: vi.fn((_id: string): Observable<{environments: CollectionEnvironment[]}> => of({environments: []})),
@@ -42,14 +49,19 @@ describe('CollectionSelection', () => {
   };
 
   beforeEach(async () => {
-    mockGlobalStore.selectedWorkspace.set({id: 'access-1', workspace});
+    mockAuth.currentUser.id = 'member-1';
+    mockGlobalStore.selectedWorkspace.set({id: 'access-1', permissions: 'write', workspace});
     mockGlobalStore.selectedCollection.set(workspace.collections[0]);
+    mockGlobalStore.removeWorkspace.mockClear();
+    mockWorkspaceService.deleteWorkspace.mockClear().mockReturnValue(of({message: 'deleted'}));
+    mockWorkspaceService.leaveWorkspace.mockClear().mockReturnValue(of({message: 'left'}));
     mockCollectionService.getEnvironments.mockReset().mockReturnValue(of({environments: []}));
     await TestBed.configureTestingModule({
       imports: [CollectionSelection],
       providers: [
         {provide: GlobalSelectionStore, useValue: mockGlobalStore},
         {provide: WorkspaceService, useValue: mockWorkspaceService},
+        {provide: Auth, useValue: mockAuth},
         {provide: CollectionService, useValue: mockCollectionService},
         {provide: Router, useValue: {navigate: vi.fn()}},
       ],
@@ -85,7 +97,7 @@ describe('CollectionSelection', () => {
   });
 
   it('should keep workspace actions available when there are no collections', () => {
-    mockGlobalStore.selectedWorkspace.set({id: 'access-1', workspace: {...workspace, collections: []}});
+    mockGlobalStore.selectedWorkspace.set({id: 'access-1', permissions: 'write', workspace: {...workspace, collections: []}});
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('[aria-label="Workspace umbenennen"]')).toBeTruthy();
@@ -116,5 +128,66 @@ describe('CollectionSelection', () => {
     const modal = fixture.debugElement.query(By.directive(CollectionEnvironmentModalComponent)).componentInstance as CollectionEnvironmentModalComponent;
     expect(modal.isOpen()).toBe(true);
     expect(modal.environments()[0].variables[0]).toEqual({key: 'HOST', value: 'dev.example.test'});
+  });
+
+  it('lets a read/write member leave and removes the workspace after confirmation', () => {
+    const leaveButton = fixture.nativeElement.querySelector('[aria-label="Workspace verlassen"]') as HTMLButtonElement;
+    expect(leaveButton).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[aria-label="Workspace löschen"]')).toBeNull();
+
+    leaveButton.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]').textContent).toContain('Workspace verlassen?');
+
+    const confirmButton = Array.from(fixture.nativeElement.querySelectorAll('[role="dialog"] button') as NodeListOf<HTMLButtonElement>)
+      .find(button => button.textContent?.includes('Verlassen'))!;
+    confirmButton.click();
+    fixture.detectChanges();
+
+    expect(mockWorkspaceService.leaveWorkspace).toHaveBeenCalledWith('ws-1');
+    expect(mockGlobalStore.removeWorkspace).toHaveBeenCalledWith('ws-1');
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('lets an admin delete and confirms that action explicitly', () => {
+    mockGlobalStore.selectedWorkspace.set({id: 'access-1', permissions: 'admin', workspace: {...workspace, created_by: 'owner-1'}});
+    fixture.detectChanges();
+
+    const deleteButton = fixture.nativeElement.querySelector('[aria-label="Workspace löschen"]') as HTMLButtonElement;
+    expect(deleteButton).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[aria-label="Workspace verlassen"]')).toBeNull();
+    deleteButton.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]').textContent).toContain('Workspace löschen?');
+
+    const confirmButton = Array.from(fixture.nativeElement.querySelectorAll('[role="dialog"] button') as NodeListOf<HTMLButtonElement>)
+      .find(button => button.textContent?.includes('Löschen'))!;
+    confirmButton.click();
+    fixture.detectChanges();
+
+    expect(mockWorkspaceService.deleteWorkspace).toHaveBeenCalledWith('ws-1');
+    expect(mockGlobalStore.removeWorkspace).toHaveBeenCalledWith('ws-1');
+  });
+
+  it('lets the workspace creator delete it even when their access role is write', () => {
+    mockAuth.currentUser.id = 'owner-1';
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[aria-label="Workspace löschen"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[aria-label="Workspace verlassen"]')).toBeNull();
+  });
+
+  it('shows an error and keeps the workspace selected when the leave request fails', () => {
+    mockWorkspaceService.leaveWorkspace.mockReturnValue(throwError(() => new Error('failed')));
+    fixture.nativeElement.querySelector('[aria-label="Workspace verlassen"]').click();
+    fixture.detectChanges();
+    const confirmButton = Array.from(fixture.nativeElement.querySelectorAll('[role="dialog"] button') as NodeListOf<HTMLButtonElement>)
+      .find(button => button.textContent?.includes('Verlassen'))!;
+    confirmButton.click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Workspace konnte nicht verlassen werden');
+    expect(mockGlobalStore.removeWorkspace).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeTruthy();
   });
 });

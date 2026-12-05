@@ -1,10 +1,12 @@
-import {Component, inject, output, signal} from '@angular/core';
+import {Component, inject, OnDestroy, output, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {RequestService} from 'services/request.service';
 import {UUID} from 'types/UUID';
 import {KafkaRequestConfig, MqttRequestConfig, Request, RequestMethode, RequestType} from 'types/Request';
 import {MethodSelectComponent} from 'components/method-select/method-select.component';
 import {I18nPipe} from 'pipes/i18n.pipe';
+import {GlobalSelectionStore} from 'stores/global-selection-store';
+import {CollaborationResourceType, WorkspaceCollaborationService} from 'services/workspace-collaboration.service';
 
 @Component({
   selector: 'app-request-modal',
@@ -12,8 +14,10 @@ import {I18nPipe} from 'pipes/i18n.pipe';
   templateUrl: './request-modal.component.html',
   styleUrl: './request-modal.component.scss',
 })
-export class RequestModalComponent {
+export class RequestModalComponent implements OnDestroy {
   private readonly requestService = inject(RequestService);
+  private readonly selectionStore = inject(GlobalSelectionStore);
+  protected readonly collaboration = inject(WorkspaceCollaborationService);
 
   isOpen = signal<boolean>(false);
   mode = signal<'create' | 'rename'>('create');
@@ -38,8 +42,20 @@ export class RequestModalComponent {
   errorKey = signal<string | null>(null);
 
   saved = output<Request>();
+  private lockedResources: Array<{type: CollaborationResourceType; id: UUID}> = [];
+
+  ngOnDestroy(): void {
+    this.releaseLocks();
+  }
 
   openCreate(folderId: UUID, folders: Array<{ id: UUID; name: string }>) {
+    this.releaseLocks();
+    const collectionId = this.selectionStore.selectedCollection?.()?.id;
+    this.lockedResources = [
+      {type: 'folder', id: folderId},
+      ...(collectionId ? [{type: 'collection' as const, id: collectionId}] : []),
+    ];
+    for (const resource of this.lockedResources) this.collaboration.acquireLock(resource.type, resource.id);
     this.mode.set('create');
     this.requestId.set(null);
     this.name.set('');
@@ -62,6 +78,14 @@ export class RequestModalComponent {
   }
 
   openRename(request: Request) {
+    this.releaseLocks();
+    const collectionId = this.selectionStore.selectedCollection?.()?.id;
+    this.lockedResources = [
+      {type: 'request', id: request.id},
+      ...(request.folder_id ? [{type: 'folder' as const, id: request.folder_id}] : []),
+      ...(collectionId ? [{type: 'collection' as const, id: collectionId}] : []),
+    ];
+    for (const resource of this.lockedResources) this.collaboration.acquireLock(resource.type, resource.id);
     this.mode.set('rename');
     this.requestId.set(request.id);
     this.name.set(request.name);
@@ -77,13 +101,32 @@ export class RequestModalComponent {
   }
 
   close() {
+    this.releaseLocks();
     this.isOpen.set(false);
     this.errorMessage.set(null);
     this.errorKey.set(null);
     this.isLoading.set(false);
   }
 
+  isReadOnly(): boolean {
+    return this.lockedResources.some(resource => !this.collaboration.canEdit(resource.type, resource.id));
+  }
+
+  lockedBy(): string | null {
+    for (const resource of this.lockedResources) {
+      const owner = this.collaboration.lockOwner(resource.type, resource.id);
+      if (owner && !owner.mine) return owner.userName;
+    }
+    return null;
+  }
+
+  private releaseLocks(): void {
+    for (const resource of this.lockedResources) this.collaboration.releaseLock(resource.type, resource.id);
+    this.lockedResources = [];
+  }
+
   onSubmit() {
+    if (this.isReadOnly()) return;
     const trimmedName = this.name().trim();
     this.errorMessage.set(null);
     this.errorKey.set(null);
@@ -119,7 +162,8 @@ export class RequestModalComponent {
         },
         error: (err) => {
           this.isLoading.set(false);
-          if (err?.error?.detail) this.errorMessage.set(err.error.detail);
+          if (err?.status === 423) this.errorKey.set('collection.collaboration.writeConflict');
+          else if (typeof err?.error?.detail === 'string') this.errorMessage.set(err.error.detail);
           else this.errorKey.set('collection.request.createError');
         }
       });
@@ -137,7 +181,8 @@ export class RequestModalComponent {
         },
         error: (err) => {
           this.isLoading.set(false);
-          if (err?.error?.detail) this.errorMessage.set(err.error.detail);
+          if (err?.status === 423) this.errorKey.set('collection.collaboration.writeConflict');
+          else if (typeof err?.error?.detail === 'string') this.errorMessage.set(err.error.detail);
           else this.errorKey.set('collection.request.renameError');
         }
       });

@@ -4,12 +4,20 @@ import {CollectionTransferModalComponent} from './collection-transfer-modal.comp
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {CollectionTransferService, CollectionImportError} from 'services/collection-transfer.service';
 import {LanguageService} from 'services/language.service';
+import {WorkspaceCollaborationService} from 'services/workspace-collaboration.service';
 
 describe('CollectionTransferModalComponent', () => {
   let fixture: ComponentFixture<CollectionTransferModalComponent>;
   let component: CollectionTransferModalComponent;
   let store: {selectedCollection: ReturnType<typeof signal>; reloadWorkspaces: ReturnType<typeof vi.fn>};
   let transferService: {importIntoCollection: ReturnType<typeof vi.fn>};
+  const collaboration = {
+    status: signal('connected'),
+    canEdit: vi.fn(() => true),
+    acquireLock: vi.fn(),
+    releaseLock: vi.fn(),
+    lockOwner: vi.fn(() => undefined),
+  };
 
   beforeEach(async () => {
     store = {
@@ -32,6 +40,7 @@ describe('CollectionTransferModalComponent', () => {
       providers: [
         {provide: GlobalSelectionStore, useValue: store},
         {provide: CollectionTransferService, useValue: transferService},
+        {provide: WorkspaceCollaborationService, useValue: collaboration},
       ],
     }).compileComponents();
 

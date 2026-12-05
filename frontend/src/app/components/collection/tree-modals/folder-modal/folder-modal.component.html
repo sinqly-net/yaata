@@ -32,6 +32,17 @@
 
       <!-- Form Body -->
       <form (ngSubmit)="onSubmit()" class="p-5 space-y-4">
+        @if (isReadOnly()) {
+          <div role="status" class="rounded-lg border border-amber-800/70 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+            @if (collaboration.status() !== 'connected') {
+              {{ 'collection.collaboration.resourceOffline' | i18n }}
+            } @else if (lockedBy(); as userName) {
+              {{ 'collection.collaboration.lockedBy' | i18n: {userName} }}
+            } @else {
+              {{ 'collection.collaboration.lockPending' | i18n }}
+            }
+          </div>
+        }
         @if (errorMessage() || errorKey()) {
           <div class="p-3 bg-rose-950/60 border border-rose-800/60 text-rose-300 text-xs rounded-lg flex items-center gap-2">
             <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 20 20">
@@ -60,6 +71,7 @@
             class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors"
             required
             autofocus
+            [disabled]="isReadOnly()"
           />
         </div>
 
@@ -74,7 +86,7 @@
           </button>
           <button
             type="submit"
-            [disabled]="isLoading() || !name().trim()"
+            [disabled]="isLoading() || isReadOnly() || !name().trim()"
             class="px-4 py-1.5 text-xs font-medium text-white bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed rounded-lg shadow-sm transition-colors cursor-pointer flex items-center gap-1.5"
           >
             @if (isLoading()) {

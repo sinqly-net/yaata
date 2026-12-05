@@ -25,11 +25,61 @@ _RESERVED_HEADERS = {
 }
 
 
-def is_allowed_origin(origin: Optional[str], allowed_origins: Iterable[str]) -> bool:
+def _normalized_origin(
+    value: Optional[str], *, allow_path: bool = False
+) -> Optional[str]:
+    if not value:
+        return None
+    try:
+        parsed = urlsplit(value)
+        scheme = parsed.scheme.lower()
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return None
+
+    if (
+        scheme not in {"http", "https"}
+        or not hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or "?" in value
+        or "#" in value
+        or (not allow_path and parsed.path not in {"", "/"})
+    ):
+        return None
+
+    hostname = hostname.lower()
+    if ":" in hostname:
+        hostname = f"[{hostname}]"
+    if port == (80 if scheme == "http" else 443):
+        port = None
+    authority = hostname if port is None else f"{hostname}:{port}"
+    return f"{scheme}://{authority}"
+
+
+def is_allowed_origin(
+    origin: Optional[str],
+    allowed_origins: Iterable[str],
+    public_host: Optional[str] = None,
+) -> bool:
     if not origin:
         return False
-    normalized_origin = origin.rstrip("/")
-    return any(normalized_origin == allowed.rstrip("/") for allowed in allowed_origins)
+    normalized_origin = _normalized_origin(origin)
+    if normalized_origin is None:
+        return False
+
+    configured_origins = {
+        normalized
+        for allowed in allowed_origins
+        if (normalized := _normalized_origin(allowed)) is not None
+    }
+    public_host_origin = _normalized_origin(public_host, allow_path=True)
+    if public_host_origin:
+        configured_origins.add(public_host_origin)
+    return normalized_origin in configured_origins
 
 
 def websocket_headers(value: Any) -> Dict[str, str]:

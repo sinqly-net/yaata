@@ -1,6 +1,7 @@
 from typing import Optional, List
 
 from pydantic import BaseModel, ConfigDict
+from uuid import UUID
 
 from schemas.base_schema import BaseSchema
 from schemas.collection import CollectionDTO
@@ -19,6 +20,7 @@ class WorkspaceUpdateDTO(BaseModel):
 class WorkspaceDTO(BaseSchema):
     model_config = ConfigDict(extra="ignore")
     name: str
+    created_by: Optional[UUID] = None
     creation_user: Optional[UserDTO] = None
     collections: List[CollectionDTO] = []
 

@@ -91,6 +91,17 @@ class TestWebSocketRequestService(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(is_allowed_origin(None, ["http://localhost:4200"]))
         self.assertFalse(is_allowed_origin("https://attacker.example", ["http://localhost:4200"]))
 
+    def test_origin_allows_configured_public_host_and_exact_additional_origins(self):
+        public_host = "http://localhost:5000/app/"
+        allowed_origins = ["http://localhost:4200"]
+
+        self.assertTrue(is_allowed_origin("http://localhost:5000", allowed_origins, public_host))
+        self.assertTrue(is_allowed_origin("http://localhost:4200", allowed_origins, public_host))
+        self.assertFalse(is_allowed_origin("http://localhost:5001", allowed_origins, public_host))
+        self.assertFalse(is_allowed_origin("https://localhost:5000", allowed_origins, public_host))
+        self.assertFalse(is_allowed_origin("http://attacker.example", allowed_origins, public_host))
+        self.assertFalse(is_allowed_origin("http://localhost:5000.evil.example", allowed_origins, public_host))
+
     def test_handshake_headers_filter_protocol_and_line_break_headers(self):
         headers = websocket_headers([
             {"key": "Authorization", "value": "Bearer token"},
@@ -201,15 +212,16 @@ class TestWebSocketRequestService(unittest.IsolatedAsyncioTestCase):
                 return None
 
         websocket = MagicMock()
-        websocket.headers.get.return_value = "http://localhost:4200"
+        websocket.headers.get.return_value = "http://localhost:5000"
         websocket.cookies.get.return_value = "session-id"
         websocket.close = AsyncMock()
         websocket.accept = AsyncMock()
 
         with (
             patch("router.websocket_request.async_session_factory", return_value=FakeDbContext()),
+            patch("router.websocket_request.config.host", "http://localhost:5000"),
             patch("router.websocket_request.ensure_fresh_token", new_callable=AsyncMock),
-            patch("router.websocket_request.is_allowed_origin", return_value=True),
+            patch("router.websocket_request.is_allowed_origin", wraps=is_allowed_origin) as origin_check,
             patch(
                 "router.websocket_request.require_folder_access",
                 new_callable=AsyncMock,
@@ -220,6 +232,8 @@ class TestWebSocketRequestService(unittest.IsolatedAsyncioTestCase):
             await request_websocket(websocket, request_id)
 
         require_access.assert_awaited_once_with(request.folder_id, user_id, db, write=True)
+        self.assertEqual(origin_check.call_args.args[0], "http://localhost:5000")
+        self.assertEqual(origin_check.call_args.args[2], "http://localhost:5000")
         websocket.accept.assert_not_awaited()
         websocket.close.assert_awaited_once_with(code=1008)
         open_socket.assert_not_awaited()

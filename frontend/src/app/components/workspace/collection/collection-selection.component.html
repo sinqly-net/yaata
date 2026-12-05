@@ -66,9 +66,69 @@
         </svg>
         <span class="font-medium">{{ 'workspace.actions.shareShort' | i18n }}</span>
       </button>
+      @if (canDeleteWorkspace()) {
+        <button
+          type="button"
+          (click)="openWorkspaceRemoval()"
+          class="flex items-center gap-1.5 rounded-lg border border-rose-900/70 bg-rose-950/30 px-2.5 py-1.5 text-xs text-rose-300 shadow-sm transition-colors hover:bg-rose-950/70 hover:text-rose-200 cursor-pointer"
+          [title]="'workspace.actions.delete' | i18n"
+          [attr.aria-label]="'workspace.actions.delete' | i18n">
+          <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4h6v3m-9 0h12" />
+          </svg>
+          <span class="font-medium">{{ 'workspace.actions.deleteShort' | i18n }}</span>
+        </button>
+      } @else if (canLeaveWorkspace()) {
+        <button
+          type="button"
+          (click)="openWorkspaceRemoval()"
+          class="flex items-center gap-1.5 rounded-lg border border-slate-600/70 bg-slate-700/70 px-2.5 py-1.5 text-xs text-slate-300 shadow-sm transition-colors hover:bg-slate-700 hover:text-white cursor-pointer"
+          [title]="'workspace.actions.leave' | i18n"
+          [attr.aria-label]="'workspace.actions.leave' | i18n">
+          <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12H3m0 0l4-4m-4 4l4 4m5-9V5a2 2 0 012-2h6a2 2 0 012 2v14a2 2 0 01-2 2h-6a2 2 0 01-2-2v-2" />
+          </svg>
+          <span class="font-medium">{{ 'workspace.actions.leaveShort' | i18n }}</span>
+        </button>
+      }
     </div>
   }
 </div>
+
+@if (isWorkspaceRemovalOpen()) {
+  <div class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm" (click)="closeWorkspaceRemoval()">
+    <section
+      role="dialog"
+      aria-modal="true"
+      [attr.aria-labelledby]="'workspace-removal-title'"
+      class="w-full max-w-md overflow-hidden rounded-xl border border-slate-700/80 bg-slate-900 shadow-2xl"
+      (click)="$event.stopPropagation()">
+      <header class="border-b border-slate-800 px-5 py-4">
+        <h2 id="workspace-removal-title" class="text-sm font-semibold tracking-wide text-white">
+          {{ (workspaceRemovalAction() === 'delete' ? 'workspace.removal.deleteTitle' : 'workspace.removal.leaveTitle') | i18n }}
+        </h2>
+      </header>
+      <div class="space-y-4 p-5">
+        <p class="text-xs leading-relaxed text-slate-300">
+          {{ (workspaceRemovalAction() === 'delete' ? 'workspace.removal.deleteMessage' : 'workspace.removal.leaveMessage') | i18n: {name: workspaceToRemove()?.workspace?.name} }}
+        </p>
+        @if (workspaceRemovalError(); as errorKey) {
+          <p role="alert" class="rounded-lg border border-rose-800/70 bg-rose-950/40 px-3 py-2 text-xs text-rose-300">{{ errorKey | i18n }}</p>
+        }
+        <footer class="flex justify-end gap-2 border-t border-slate-800 pt-3">
+          <button type="button" (click)="closeWorkspaceRemoval()" [disabled]="isRemovingWorkspace()" class="rounded-lg bg-slate-800 px-3.5 py-1.5 text-xs text-slate-300 transition-colors hover:bg-slate-700 hover:text-white disabled:opacity-50">
+            {{ 'workspace.actions.cancel' | i18n }}
+          </button>
+          <button type="button" (click)="confirmWorkspaceRemoval()" [disabled]="isRemovingWorkspace()" class="rounded-lg bg-rose-700 px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-rose-600 disabled:cursor-wait disabled:opacity-60">
+            {{ (isRemovingWorkspace()
+              ? (workspaceRemovalAction() === 'delete' ? 'workspace.removal.deleting' : 'workspace.removal.leaving')
+              : (workspaceRemovalAction() === 'delete' ? 'workspace.actions.deleteShort' : 'workspace.actions.leaveShort')) | i18n }}
+          </button>
+        </footer>
+      </div>
+    </section>
+  </div>
+}
 
 <app-workspace-modal></app-workspace-modal>
 <app-workspace-share-modal></app-workspace-share-modal>

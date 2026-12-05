@@ -25,6 +25,14 @@ export class WorkspaceService {
     return this.http.put<Workspace>(`${this.backendUrl}/workspace/${workspaceId}`, { name });
   }
 
+  deleteWorkspace(workspaceId: UUID): Observable<{ message: string }> {
+    return this.http.delete<{ message: string }>(`${this.backendUrl}/workspace/${workspaceId}`);
+  }
+
+  leaveWorkspace(workspaceId: UUID): Observable<{ message: string }> {
+    return this.http.delete<{ message: string }>(`${this.backendUrl}/workspace/${workspaceId}/leave`);
+  }
+
   getWorkspaceAccess(workspaceId: UUID): Observable<WorkspaceMember[]> {
     return this.http.get<WorkspaceMember[]>(`${this.backendUrl}/workspace/${workspaceId}/access`);
   }

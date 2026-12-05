@@ -23,9 +23,11 @@ from schemas.folder import (
 )
 from utils.current_user import get_current_user
 from utils.workspace_permissions import (
+    get_collection_id_for_folder,
     require_collection_access,
     require_folder_access,
 )
+from services.workspace_collaboration_service import ensure_resource_unlocked
 
 router = APIRouter(prefix="/folder", tags=["FOLDER"])
 
@@ -68,6 +70,17 @@ async def _get_descendant_folder_ids(folder_id: UUID, db: AsyncSession) -> set[U
     return folder_ids
 
 
+async def _ensure_folder_tree_unlocked(folder_id: UUID, user_id: UUID, db: AsyncSession) -> None:
+    folder_ids = await _get_descendant_folder_ids(folder_id, db)
+    collection_id = await get_collection_id_for_folder(folder_id, db)
+    await ensure_resource_unlocked("collection", collection_id, user_id, db)
+    for current_folder_id in sorted(folder_ids, key=str):
+        await ensure_resource_unlocked("folder", current_folder_id, user_id, db)
+    request_result = await db.execute(select(Request.id).where(Request.folder_id.in_(folder_ids)))
+    for request_id in sorted(request_result.scalars().all(), key=str):
+        await ensure_resource_unlocked("request", request_id, user_id, db)
+
+
 async def _clear_openapi_mappings(folder_id: UUID, db: AsyncSession, updated_at: datetime) -> None:
     folder_ids = await _get_descendant_folder_ids(folder_id, db)
     folder_result = await db.execute(
@@ -100,6 +113,7 @@ async def link_openapi(
     db: AsyncSession = Depends(get_db),
 ):
     folder = await _get_openapi_folder(folder_id, user, db)
+    await _ensure_folder_tree_unlocked(folder.id, user.id, db)
     new_url = _validate_openapi_url(data.url)
     now = datetime.now()
     if folder.openapi_source_url and folder.openapi_source_url != new_url:
@@ -119,6 +133,7 @@ async def unlink_openapi(
     db: AsyncSession = Depends(get_db),
 ):
     folder = await _get_openapi_folder(folder_id, user, db)
+    await _ensure_folder_tree_unlocked(folder.id, user.id, db)
     folder.openapi_url = None
     folder.updated_at = datetime.now()
     await db.commit()
@@ -134,6 +149,7 @@ async def sync_openapi(
     db: AsyncSession = Depends(get_db),
 ):
     folder = await _get_openapi_folder(folder_id, user, db)
+    await _ensure_folder_tree_unlocked(folder.id, user.id, db)
     if not folder.openapi_url:
         raise HTTPException(status_code=400, detail="Folder has no linked OpenAPI URL")
 
@@ -254,8 +270,13 @@ async def create_folder(
         if not parent_folder:
             raise HTTPException(status_code=404, detail="Parent folder not found")
         await require_folder_access(parent_folder.id, user.id, db, write=True)
+        collection_id = await get_collection_id_for_folder(parent_folder.id, db)
     else:
         await require_collection_access(data.collection_id, user.id, db, write=True)
+        collection_id = data.collection_id
+    await ensure_resource_unlocked("collection", collection_id, user.id, db)
+    if parent_folder:
+        await ensure_resource_unlocked("folder", parent_folder.id, user.id, db)
 
     folder = Folder(
         id=uuid.uuid4(),
@@ -298,6 +319,9 @@ async def update_folder(
     if not folder:
         raise HTTPException(status_code=404, detail="Folder not found")
     await require_folder_access(folder.id, user.id, db, write=True)
+    collection_id = await get_collection_id_for_folder(folder.id, db)
+    await ensure_resource_unlocked("collection", collection_id, user.id, db)
+    await ensure_resource_unlocked("folder", folder.id, user.id, db)
 
     folder.name = name
     folder.updated_at = datetime.now()
@@ -342,6 +366,7 @@ async def delete_folder(
     if not folder:
         raise HTTPException(status_code=404, detail="Folder not found")
     await require_folder_access(folder.id, user.id, db, write=True)
+    await _ensure_folder_tree_unlocked(folder.id, user.id, db)
 
     await _delete_folder_recursive(folder, db)
     await db.commit()
@@ -362,6 +387,7 @@ async def dissolve_folder(
     if not folder:
         raise HTTPException(status_code=404, detail="Folder not found")
     await require_folder_access(folder.id, user.id, db, write=True)
+    await _ensure_folder_tree_unlocked(folder.id, user.id, db)
 
     # Fetch child folders and requests
     child_folders_res = await db.execute(select(Folder).where(Folder.parent_id == folder.id))

@@ -16,6 +16,7 @@ import {
   KeyValueStoreInstance,
   KeyValueStorePath,
   KeyValueStoreTemplate,
+  VaultStoreSettings,
 } from 'types/KeyValueStore';
 import {UUID} from 'types/UUID';
 import {CollectionSelection} from 'components/workspace/collection/collection-selection.component';
@@ -24,12 +25,15 @@ import {GlobalSelectionStore} from 'stores/global-selection-store';
 interface StoreForm {
   displayName: string;
   templateId: string;
+  providerId: string;
   storeKind: 'kv' | 'secret';
   baseUrl: string;
   datacenter: string;
   namespace: string;
   allowHttpLoopback: boolean;
   timeoutSeconds: number;
+  mount: string;
+  kvVersion: 1 | 2;
   credential: string;
   clearCredential: boolean;
   operations: KeyValueOperation[];
@@ -72,6 +76,7 @@ export class KeyValueStoresComponent {
   protected readonly storeValue = signal('');
   protected readonly encoding = signal<KeyValueEncoding>('utf8');
   protected readonly ifVersion = signal('');
+  protected readonly readVersion = signal('');
   protected readonly supportedOperations = supportedOperations;
   protected form: StoreForm = this.emptyForm();
   protected editingInstanceId: UUID | null = null;
@@ -93,12 +98,15 @@ export class KeyValueStoresComponent {
     return {
       displayName: '',
       templateId: '',
+      providerId: 'consul',
       storeKind: 'kv',
       baseUrl: '',
       datacenter: '',
       namespace: '',
       allowHttpLoopback: false,
       timeoutSeconds: 3,
+      mount: 'secret',
+      kvVersion: 2,
       credential: '',
       clearCredential: false,
       operations: ['get', 'set', 'delete', 'exists', 'health'],
@@ -160,12 +168,15 @@ export class KeyValueStoresComponent {
       ...this.emptyForm(),
       displayName: instance.displayName,
       templateId: instance.templateId ?? '',
+      providerId: instance.providerId,
       storeKind: instance.storeKind,
-      baseUrl: instance.consul?.baseUrl ?? '',
+      baseUrl: instance.consul?.baseUrl ?? instance.vault?.baseUrl ?? '',
       datacenter: instance.consul?.datacenter ?? '',
-      namespace: instance.consul?.namespace ?? '',
-      allowHttpLoopback: instance.consul?.allowHttpLoopback ?? false,
-      timeoutSeconds: instance.consul?.timeoutSeconds ?? 3,
+      namespace: instance.consul?.namespace ?? instance.vault?.namespace ?? '',
+      allowHttpLoopback: instance.consul?.allowHttpLoopback ?? instance.vault?.allowHttpLoopback ?? false,
+      timeoutSeconds: instance.consul?.timeoutSeconds ?? instance.vault?.timeoutSeconds ?? 3,
+      mount: instance.vault?.mount ?? 'secret',
+      kvVersion: instance.vault?.kvVersion ?? 2,
       operations: [...instance.operations],
       paths: instance.paths.map(path => ({...path})),
       grants: this.grantsForForm(instance),
@@ -193,6 +204,7 @@ export class KeyValueStoresComponent {
     this.form.templateId = templateId;
     const template = this.templates().find(item => item.id === templateId);
     if (!template || !template.supported) return;
+    this.form.providerId = template.providerId;
     this.form.storeKind = template.storeKind;
     this.form.operations = [...template.operations];
   }
@@ -202,6 +214,11 @@ export class KeyValueStoresComponent {
     this.form.operations = storeKind === 'secret'
       ? ['get', 'health']
       : ['get', 'set', 'delete', 'exists', 'health'];
+  }
+
+  protected onProviderChange(providerId: string) {
+    this.form.providerId = providerId;
+    this.onStoreKindChange(['vault', 'openbao', 'aws-secrets-manager', 'azure-key-vault', 'google-secret-manager', 'infisical', 'doppler', 'akeyless'].includes(providerId) ? 'secret' : 'kv');
   }
 
   protected toggleOperation(operation: KeyValueOperation, event: Event) {
@@ -266,11 +283,11 @@ export class KeyValueStoresComponent {
     this.isSaving.set(true);
     this.errorKey.set(null);
     const payload = {
-      ...(this.editingInstanceId ? {} : {workspaceId, providerId: template?.providerId ?? 'consul', storeKind: template?.storeKind ?? this.form.storeKind}),
+      ...(this.editingInstanceId ? {} : {workspaceId, providerId: template?.providerId ?? this.form.providerId, storeKind: template?.storeKind ?? this.form.storeKind}),
       displayName: this.form.displayName.trim(),
       ...(this.editingInstanceId
-        ? (template ? {} : {consul: this.consulSettings()})
-        : (template ? {templateId: template.id} : {consul: this.consulSettings()})),
+        ? (template ? {} : this.providerSettings())
+        : (template ? {templateId: template.id} : this.providerSettings())),
       ...(this.form.credential ? {credential: this.form.credential} : {}),
       ...(this.editingInstanceId
         ? {replaceCredential: !!this.form.credential, clearCredential: this.form.clearCredential}
@@ -315,10 +332,29 @@ export class KeyValueStoresComponent {
     };
   }
 
+  private vaultSettings(): VaultStoreSettings {
+    return {
+      baseUrl: this.form.baseUrl.trim(),
+      mount: this.form.mount.trim(),
+      kvVersion: this.form.kvVersion,
+      namespace: this.form.namespace.trim() || null,
+      allowHttpLoopback: this.form.allowHttpLoopback,
+      timeoutSeconds: Number(this.form.timeoutSeconds) || 3,
+    };
+  }
+
+  private providerSettings(): {consul: ConsulStoreSettings} | {vault: VaultStoreSettings} {
+    return this.form.providerId === 'consul'
+      ? {consul: this.consulSettings()}
+      : {vault: this.vaultSettings()};
+  }
+
   protected selectInstance(instance: KeyValueStoreInstance) {
     this.selectedInstance.set(instance);
     this.selectedPathId.set(instance.selectedPathId);
     this.lastResult.set(null);
+    this.readVersion.set('');
+    this.ifVersion.set('');
     this.operationErrorKey.set(null);
     this.connectionStatusKey.set(null);
     this.isFormOpen.set(false);
@@ -380,6 +416,7 @@ export class KeyValueStoresComponent {
       value: operation === 'set' ? this.storeValue() : null,
       options: {
         encoding: this.encoding(),
+        ...(operation === 'get' && this.readVersion().trim() ? {version: this.readVersion().trim()} : {}),
         ...(operation === 'set' && this.ifVersion().trim() ? {ifVersion: this.ifVersion().trim()} : {}),
       },
     }).subscribe({
@@ -437,7 +474,11 @@ export class KeyValueStoresComponent {
   }
 
   protected hasSupportedProvider(): boolean {
-    return this.providers().some(provider => provider.id === 'consul' && provider.supported);
+    return this.providers().some(provider => provider.supported);
+  }
+
+  protected supportedProviders(): KeyValueProvider[] {
+    return this.providers().filter(provider => provider.supported);
   }
 
   protected operationLabelKey(operation: KeyValueOperation): string {

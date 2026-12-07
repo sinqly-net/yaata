@@ -102,6 +102,66 @@ class ConsulInstanceSettings(BaseModel):
         return self
 
 
+class VaultInstanceSettings(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    base_url: str = Field(alias="baseUrl", max_length=256)
+    mount: str = Field(default="secret", min_length=1, max_length=128)
+    kv_version: int = Field(default=2, alias="kvVersion", ge=1, le=2)
+    namespace: Optional[str] = Field(default=None, max_length=128)
+    allow_http_loopback: bool = Field(default=False, alias="allowHttpLoopback")
+    timeout_seconds: float = Field(default=3.0, alias="timeoutSeconds", gt=0, le=10)
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+            or parsed.path not in {"", "/"}
+        ):
+            raise ValueError(
+                "Vault URL must be an HTTP(S) origin without credentials or a path"
+            )
+        try:
+            ipaddress.ip_address(parsed.hostname)
+            parsed.port
+        except ValueError as error:
+            raise ValueError(
+                "Vault URL must use an IP literal and a valid port"
+            ) from error
+        return value.rstrip("/")
+
+    @field_validator("mount")
+    @classmethod
+    def validate_mount(cls, value: str) -> str:
+        value = value.strip("/")
+        if (
+            not value
+            or "\\" in value
+            or any(segment in {".", ".."} for segment in value.split("/"))
+        ):
+            raise ValueError("Vault mount must be a safe relative path")
+        return value
+
+    @model_validator(mode="after")
+    def validate_transport(self):
+        parsed = urlsplit(self.base_url)
+        address = ipaddress.ip_address(parsed.hostname)
+        if parsed.scheme == "http" and not (
+            self.allow_http_loopback and address.is_loopback
+        ):
+            raise ValueError(
+                "Vault requires HTTPS except for explicitly enabled loopback"
+            )
+        return self
+
+
 class KeyValueStoreTemplateConfig(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
@@ -115,6 +175,7 @@ class KeyValueStoreTemplateConfig(BaseModel):
     allowed_user_ids: List[UUID] = Field(default_factory=list, alias="allowedUserIds")
     permissions: Dict[UUID, List[KeyValueOperation]] = Field(default_factory=dict)
     consul: Optional[ConsulInstanceSettings] = None
+    vault: Optional[VaultInstanceSettings] = None
     token_env: Optional[str] = Field(default=None, alias="tokenEnv", max_length=128)
 
     @field_validator("display_name")
@@ -143,20 +204,25 @@ class KeyValueStoreTemplateConfig(BaseModel):
         for operations in self.permissions.values():
             if len(operations) != len(set(operations)):
                 raise ValueError("Template operations must be unique per user")
-        if self.provider_id == "consul" and self.consul is None:
-            raise ValueError("Consul templates require Consul connection settings")
-        if self.provider_id != "consul" and self.consul is not None:
-            raise ValueError(
-                "Consul settings can only be used with the Consul provider"
-            )
+        if self.provider_id == "consul":
+            if self.consul is None or self.vault is not None:
+                raise ValueError("Consul templates require Consul connection settings")
+        elif self.provider_id in {"vault", "openbao"}:
+            if self.vault is None or self.consul is not None:
+                raise ValueError("Vault-compatible templates require Vault settings")
+        elif self.consul is not None or self.vault is not None:
+            raise ValueError("Provider settings do not match the template provider")
         if (
-            self.provider_id == "consul"
+            self.provider_id in {"vault", "openbao"}
+            and self.store_kind != KeyValueStoreKind.SECRET
+        ):
+            raise ValueError("Vault-compatible stores must use the secret store kind")
+        if (
+            self.provider_id in {"consul", "vault", "openbao"}
             and self.store_kind == KeyValueStoreKind.SECRET
             and not self.token_env
         ):
-            raise ValueError(
-                "Consul secret templates require a token environment reference"
-            )
+            raise ValueError("Secret templates require a token environment reference")
         return self
 
 
@@ -192,6 +258,7 @@ class KeyValueStoreInstanceDTO(BaseModel):
     workspace_id: UUID = Field(alias="workspaceId")
     template_id: Optional[str] = Field(default=None, alias="templateId")
     consul: Optional[ConsulInstanceSettings] = None
+    vault: Optional[VaultInstanceSettings] = None
     paths: List[KeyValuePath]
     selected_path_id: Optional[UUID] = Field(default=None, alias="selectedPathId")
     operations: List[KeyValueOperation]
@@ -229,6 +296,7 @@ class KeyValueStoreInstanceCreate(BaseModel):
         default=KeyValueStoreKind.KV, alias="storeKind"
     )
     consul: Optional[ConsulInstanceSettings] = None
+    vault: Optional[VaultInstanceSettings] = None
     template_id: Optional[str] = Field(default=None, alias="templateId", max_length=128)
     credential: Optional[str] = Field(default=None, max_length=4096, repr=False)
     operations: Optional[List[KeyValueOperation]] = None
@@ -245,10 +313,25 @@ class KeyValueStoreInstanceCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_instance(self):
-        if self.provider_id != "consul":
+        if self.provider_id not in {"consul", "vault", "openbao"}:
             raise ValueError("This provider is not implemented")
-        if bool(self.template_id) == bool(self.consul):
-            raise ValueError("Provide either a shared template or Consul settings")
+        expected_settings = self.consul if self.provider_id == "consul" else self.vault
+        if bool(self.template_id) == (expected_settings is not None):
+            raise ValueError("Provide either a shared template or provider settings")
+        if not self.template_id and expected_settings is None:
+            raise ValueError("Connection settings do not match the provider")
+        if (
+            self.provider_id == "consul"
+            and self.vault is not None
+            or self.provider_id in {"vault", "openbao"}
+            and self.consul is not None
+        ):
+            raise ValueError("Connection settings do not match the provider")
+        if (
+            self.provider_id in {"vault", "openbao"}
+            and self.store_kind != KeyValueStoreKind.SECRET
+        ):
+            raise ValueError("Vault-compatible stores must use the secret store kind")
         if self.store_kind == KeyValueStoreKind.SECRET and not (
             self.template_id or self.credential
         ):
@@ -274,6 +357,7 @@ class KeyValueStoreInstanceUpdate(BaseModel):
 
     display_name: str = Field(alias="displayName", min_length=1, max_length=128)
     consul: Optional[ConsulInstanceSettings] = None
+    vault: Optional[VaultInstanceSettings] = None
     credential: Optional[str] = Field(default=None, max_length=4096, repr=False)
     replace_credential: bool = Field(default=False, alias="replaceCredential")
     clear_credential: bool = Field(default=False, alias="clearCredential")
@@ -306,6 +390,8 @@ class KeyValueStoreInstanceUpdate(BaseModel):
             raise ValueError("Replacement credential cannot be empty")
         if not self.replace_credential and self.credential is not None:
             raise ValueError("Set replaceCredential to update the credential")
+        if self.consul is not None and self.vault is not None:
+            raise ValueError("Only one provider configuration can be updated")
         return self
 
 

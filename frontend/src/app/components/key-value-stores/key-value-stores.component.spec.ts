@@ -17,6 +17,7 @@ const storeInstance: KeyValueStoreInstance = {
   workspaceId: 'workspace-1',
   templateId: null,
   consul: {baseUrl: 'https://10.2.3.4:8501', allowHttpLoopback: false, timeoutSeconds: 3},
+  vault: null,
   paths: [],
   selectedPathId: null,
   operations: ['get', 'set', 'delete', 'exists', 'health'],
@@ -50,7 +51,11 @@ describe('KeyValueStoresComponent', () => {
 
   beforeEach(async () => {
     storeService = {
-      getProviders: vi.fn(() => of([{id: 'consul', displayName: 'Consul', supported: true}])),
+      getProviders: vi.fn(() => of([
+        {id: 'consul', displayName: 'Consul', supported: true},
+        {id: 'vault', displayName: 'Vault', supported: true},
+        {id: 'openbao', displayName: 'OpenBao', supported: true},
+      ])),
       getTemplates: vi.fn(() => of([])),
       getInstances: vi.fn(() => of([storeInstance])),
       createInstance: vi.fn(() => of(storeInstance)),
@@ -130,6 +135,33 @@ describe('KeyValueStoresComponent', () => {
       grants: [],
     }));
     expect(component.selectedInstance()?.id).toBe('instance-1');
+  });
+
+  it('creates a Vault v2 secret connection with its provider-specific settings', () => {
+    const component = fixture.componentInstance as any;
+    component.openCreate();
+    component.form.displayName = 'Vault secrets';
+    component.form.providerId = 'vault';
+    component.form.storeKind = 'secret';
+    component.form.baseUrl = 'https://10.2.3.5:8200';
+    component.form.mount = 'kv';
+    component.form.kvVersion = 2;
+    component.form.credential = 'vault-token';
+
+    component.saveInstance();
+
+    expect(storeService.createInstance).toHaveBeenCalledWith(expect.objectContaining({
+      providerId: 'vault',
+      storeKind: 'secret',
+      vault: {
+        baseUrl: 'https://10.2.3.5:8200',
+        mount: 'kv',
+        kvVersion: 2,
+        namespace: null,
+        allowHttpLoopback: false,
+        timeoutSeconds: 3,
+      },
+    }));
   });
 
   it('shows a localized load error when the instance request fails', () => {

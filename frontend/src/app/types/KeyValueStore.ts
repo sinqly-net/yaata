@@ -38,6 +38,15 @@ export interface ConsulStoreSettings {
   timeoutSeconds: number;
 }
 
+export interface VaultStoreSettings {
+  baseUrl: string;
+  mount: string;
+  kvVersion: 1 | 2;
+  namespace?: string | null;
+  allowHttpLoopback: boolean;
+  timeoutSeconds: number;
+}
+
 export interface KeyValueStoreInstance {
   id: UUID;
   providerId: string;
@@ -46,6 +55,7 @@ export interface KeyValueStoreInstance {
   workspaceId: UUID;
   templateId: string | null;
   consul: ConsulStoreSettings | null;
+  vault: VaultStoreSettings | null;
   paths: KeyValueStorePath[];
   selectedPathId: UUID | null;
   operations: KeyValueOperation[];

@@ -18,6 +18,7 @@ from schemas.key_value_store import (
     KeyValueStoreKind,
     KeyValueStoreTemplateConfig,
     KeyValuePath,
+    VaultInstanceSettings,
 )
 
 
@@ -196,7 +197,7 @@ class KeyValueStoreRegistry:
     MAX_TRACKED_INSTANCE_LIMITS = 1000
 
     def __init__(self):
-        self._providers = {"consul"}
+        self._providers = {"consul", "vault", "openbao"}
         self._client: Optional[httpx.AsyncClient] = None
         self._client_lock = asyncio.Lock()
         self._instance_limits: Dict[str, asyncio.Semaphore] = {}
@@ -204,36 +205,58 @@ class KeyValueStoreRegistry:
     def is_supported(self, provider_id: str) -> bool:
         return provider_id in self._providers
 
-    def capabilities_for(self, provider_id: str, store_kind: KeyValueStoreKind):
+    def capabilities_for(
+        self,
+        provider_id: str,
+        store_kind: KeyValueStoreKind,
+        settings=None,
+    ):
         if not self.is_supported(provider_id):
             return KeyValueStoreCapabilities(storeKind=store_kind)
-        return KeyValueStoreCapabilities(
-            get=True,
-            set=True,
-            delete=True,
-            exists=True,
-            list=False,
-            health=True,
-            ttl=False,
-            versions=False,
-            conditionalWrite=True,
-            binaryValues=True,
-            storeKind=store_kind,
-        )
+        if provider_id == "consul":
+            return KeyValueStoreCapabilities(
+                get=True,
+                set=True,
+                delete=True,
+                exists=True,
+                list=False,
+                health=True,
+                ttl=False,
+                versions=False,
+                conditionalWrite=True,
+                binaryValues=True,
+                storeKind=store_kind,
+            )
+        if provider_id in {"vault", "openbao"} and isinstance(
+            settings, VaultInstanceSettings
+        ):
+            versioned = settings.kv_version == 2
+            return KeyValueStoreCapabilities(
+                get=True,
+                set=True,
+                delete=True,
+                exists=True,
+                list=False,
+                health=True,
+                ttl=False,
+                versions=versioned,
+                conditionalWrite=versioned,
+                binaryValues=True,
+                storeKind=store_kind,
+            )
+        return KeyValueStoreCapabilities(storeKind=store_kind)
 
     async def create_adapter(
         self,
         provider_id: str,
-        settings: ConsulInstanceSettings,
+        settings,
         token: Optional[str],
         connection_key: Optional[str] = None,
     ) -> KeyValueStoreAdapter:
-        if provider_id != "consul":
+        if provider_id not in self._providers:
             raise KeyValueStoreError(
                 "unsupported_operation", "This store provider is not supported.", 501
             )
-        from services.consul_key_value_store import ConsulKeyValueStoreAdapter
-
         validate_provider_network(settings)
         async with self._client_lock:
             if self._client is None or self._client.is_closed:
@@ -259,8 +282,20 @@ class KeyValueStoreRegistry:
                 limiter = self._instance_limits.setdefault(
                     connection_key, asyncio.Semaphore(10)
                 )
-        return ConsulKeyValueStoreAdapter(
-            settings, token, client=self._client, limiter=limiter
+        if provider_id == "consul":
+            from services.consul_key_value_store import ConsulKeyValueStoreAdapter
+
+            return ConsulKeyValueStoreAdapter(
+                settings, token, client=self._client, limiter=limiter
+            )
+        from services.vault_key_value_store import VaultKeyValueStoreAdapter
+
+        return VaultKeyValueStoreAdapter(
+            settings,
+            token,
+            provider_id=provider_id,
+            client=self._client,
+            limiter=limiter,
         )
 
     async def close(self) -> None:

@@ -95,7 +95,7 @@
               <label class="block space-y-1">
                 <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.template' | i18n }}</span>
                 <select name="templateId" [ngModel]="form.templateId" (ngModelChange)="onTemplateChange($event)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500">
-                  <option value="">{{ 'keyValueStore.fields.customConsul' | i18n }}</option>
+                  <option value="">{{ 'keyValueStore.fields.customProvider' | i18n }}</option>
                   @for (template of templates(); track template.id) {
                     @if (template.supported) {
                       <option [value]="template.id">{{ template.displayName }}</option>
@@ -114,25 +114,51 @@
               <div class="grid gap-3 sm:grid-cols-2">
                 @if (!editingInstanceId) {
                   <label class="block space-y-1">
-                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.kind' | i18n }}</span>
-                    <select name="storeKind" [ngModel]="form.storeKind" (ngModelChange)="onStoreKindChange($event)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
-                      <option value="kv">{{ 'keyValueStore.kind.kv' | i18n }}</option>
-                      <option value="secret">{{ 'keyValueStore.kind.secret' | i18n }}</option>
+                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.provider' | i18n }}</span>
+                    <select name="providerId" [ngModel]="form.providerId" (ngModelChange)="onProviderChange($event)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+                      @for (provider of supportedProviders(); track provider.id) {
+                        <option [value]="provider.id">{{ provider.displayName }}</option>
+                      }
                     </select>
                   </label>
+                  @if (form.providerId === 'vault' || form.providerId === 'openbao') {
+                    <p class="self-end pb-2 text-xs text-slate-400">{{ 'keyValueStore.kind.secret' | i18n }}</p>
+                  } @else {
+                    <label class="block space-y-1">
+                      <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.kind' | i18n }}</span>
+                      <select name="storeKind" [ngModel]="form.storeKind" (ngModelChange)="onStoreKindChange($event)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+                        <option value="kv">{{ 'keyValueStore.kind.kv' | i18n }}</option>
+                        <option value="secret">{{ 'keyValueStore.kind.secret' | i18n }}</option>
+                      </select>
+                    </label>
+                  }
                 }
                 <label class="block space-y-1 sm:col-span-2">
-                  <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.endpoint' | i18n }}</span>
-                  <input name="baseUrl" [(ngModel)]="form.baseUrl" maxlength="256" required placeholder="https://10.0.0.10:8501" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500" />
-                </label>
-                <label class="block space-y-1">
-                  <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.datacenter' | i18n }}</span>
-                  <input name="datacenter" [(ngModel)]="form.datacenter" maxlength="128" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                  <span class="text-xs text-slate-300">{{ (form.providerId === 'consul' ? 'keyValueStore.fields.consulEndpoint' : 'keyValueStore.fields.endpoint') | i18n }}</span>
+                  <input name="baseUrl" [(ngModel)]="form.baseUrl" maxlength="256" required [placeholder]="form.providerId === 'consul' ? 'https://10.0.0.10:8501' : 'https://10.0.0.10:8200'" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500" />
                 </label>
                 <label class="block space-y-1">
                   <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.namespace' | i18n }}</span>
                   <input name="namespace" [(ngModel)]="form.namespace" maxlength="128" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
                 </label>
+                @if (form.providerId === 'consul') {
+                  <label class="block space-y-1">
+                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.datacenter' | i18n }}</span>
+                    <input name="datacenter" [(ngModel)]="form.datacenter" maxlength="128" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                  </label>
+                } @else {
+                  <label class="block space-y-1">
+                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.mount' | i18n }}</span>
+                    <input name="mount" [(ngModel)]="form.mount" maxlength="128" required class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                  </label>
+                  <label class="block space-y-1">
+                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.kvVersion' | i18n }}</span>
+                    <select name="kvVersion" [ngModel]="form.kvVersion" (ngModelChange)="form.kvVersion = $event" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+                      <option [ngValue]="1">KV v1</option>
+                      <option [ngValue]="2">KV v2</option>
+                    </select>
+                  </label>
+                }
                 <label class="flex items-center gap-2 text-[11px] text-slate-400 sm:col-span-2">
                   <input name="allowHttpLoopback" type="checkbox" [(ngModel)]="form.allowHttpLoopback" class="rounded border-slate-600 bg-slate-800 text-sky-500" />
                   {{ 'keyValueStore.fields.allowLoopbackHttp' | i18n }}
@@ -278,9 +304,15 @@
                   </select>
                 </label>
                 <label class="block space-y-1">
-                  <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.ifVersion' | i18n }}</span>
+                  <span class="text-xs text-slate-300">{{ (instance.providerId === 'consul' ? 'keyValueStore.fields.ifVersion' : 'keyValueStore.fields.vaultIfVersion') | i18n }}</span>
                   <input [ngModel]="ifVersion()" (ngModelChange)="ifVersion.set($event)" inputmode="numeric" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
                 </label>
+                @if (instance.vault?.kvVersion === 2) {
+                  <label class="block space-y-1">
+                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.readVersion' | i18n }}</span>
+                    <input [ngModel]="readVersion()" (ngModelChange)="readVersion.set($event)" inputmode="numeric" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                  </label>
+                }
               </div>
 
               <div class="flex flex-wrap gap-2 border-t border-slate-800 pt-3">
@@ -318,7 +350,11 @@
               }
             </section>
 
-            <p class="text-[10px] leading-relaxed text-slate-500">{{ 'keyValueStore.capabilitiesNote' | i18n }}</p>
+            @if (instance.providerId === 'consul') {
+              <p class="text-[10px] leading-relaxed text-slate-500">{{ 'keyValueStore.capabilities.consul' | i18n }}</p>
+            } @else if (instance.providerId === 'vault' || instance.providerId === 'openbao') {
+              <p class="text-[10px] leading-relaxed text-slate-500">{{ (instance.vault?.kvVersion === 2 ? 'keyValueStore.capabilities.vaultV2' : 'keyValueStore.capabilities.vaultV1') | i18n }}</p>
+            }
           </div>
         } @else if (!isLoading()) {
           <div class="flex min-h-64 items-center justify-center rounded-lg border border-dashed border-slate-700 p-6 text-center text-xs text-slate-500">

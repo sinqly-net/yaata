@@ -10,6 +10,7 @@ import {
   KeyValueStoreInstance,
   KeyValueStorePath,
   KeyValueStoreTemplate,
+  VaultStoreSettings,
 } from 'types/KeyValueStore';
 import {UUID} from 'types/UUID';
 
@@ -26,6 +27,7 @@ export interface KeyValueStoreInstancePayload {
     allowHttpLoopback: boolean;
     timeoutSeconds: number;
   };
+  vault?: VaultStoreSettings;
   credential?: string;
   replaceCredential?: boolean;
   clearCredential?: boolean;

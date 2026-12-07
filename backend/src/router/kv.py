@@ -25,6 +25,7 @@ from schemas.key_value_store import (
     KeyValueStoreInstanceUpdate,
     KeyValueStoreKind,
     KeyValueStoreTemplateDTO,
+    VaultInstanceSettings,
 )
 from services.key_value_store import (
     KeyValueStoreError,
@@ -117,12 +118,13 @@ async def _require_manage_access(
 
 async def _connection(instance: KeyValueStoreInstance, user: User):
     template = _template_for_instance(instance, user.id)
+    provider_id = instance.provider_id
     if template is not None:
-        if template.provider_id != "consul" or template.consul is None:
+        settings = template.consul if provider_id == "consul" else template.vault
+        if settings is None:
             raise KeyValueStoreError(
                 "unsupported_operation", "This store provider is not supported.", 501
             )
-        settings = template.consul
         token = decrypt_credential(instance.encrypted_credential)
         if token is None and template.token_env:
             token = os.environ.get(template.token_env)
@@ -134,7 +136,12 @@ async def _connection(instance: KeyValueStoreInstance, user: User):
             )
     else:
         try:
-            settings = ConsulInstanceSettings.model_validate(instance.settings)
+            settings_model = (
+                ConsulInstanceSettings
+                if provider_id == "consul"
+                else VaultInstanceSettings
+            )
+            settings = settings_model.model_validate(instance.settings)
         except Exception as error:
             raise KeyValueStoreError(
                 "configuration_required", "The store connection is not configured.", 503
@@ -177,13 +184,23 @@ async def _instance_dto(
             operations = [operation for operation in operations if operation in allowed]
         except KeyValueStoreError:
             operations = []
-    settings = None
+    consul_settings = None
+    vault_settings = None
     supported = key_value_store_registry.is_supported(instance.provider_id)
     available = supported and template_available
-    if template is None and instance.provider_id == "consul":
+    if template is None and instance.provider_id in {"consul", "vault", "openbao"}:
         try:
-            settings = ConsulInstanceSettings.model_validate(instance.settings)
-            validate_provider_network(settings)
+            settings_model = (
+                ConsulInstanceSettings
+                if instance.provider_id == "consul"
+                else VaultInstanceSettings
+            )
+            provider_settings = settings_model.model_validate(instance.settings)
+            validate_provider_network(provider_settings)
+            if instance.provider_id == "consul":
+                consul_settings = provider_settings
+            else:
+                vault_settings = provider_settings
             if instance.encrypted_credential:
                 decrypt_credential(instance.encrypted_credential)
             if (
@@ -194,11 +211,18 @@ async def _instance_dto(
         except Exception:
             available = False
     elif template is not None:
-        if template.provider_id != "consul" or template.consul is None:
+        provider_settings = (
+            template.consul if instance.provider_id == "consul" else template.vault
+        )
+        if provider_settings is None:
             available = False
         else:
             try:
-                validate_provider_network(template.consul)
+                validate_provider_network(provider_settings)
+                if instance.provider_id == "consul":
+                    consul_settings = provider_settings
+                else:
+                    vault_settings = provider_settings
                 if instance.store_kind == KeyValueStoreKind.SECRET and not (
                     instance.encrypted_credential
                     and decrypt_credential(instance.encrypted_credential)
@@ -235,14 +259,17 @@ async def _instance_dto(
         storeKind=instance.store_kind,
         workspaceId=instance.workspace_id,
         templateId=instance.template_id,
-        consul=settings,
+        consul=consul_settings,
+        vault=vault_settings,
         paths=instance.paths,
         selectedPathId=selection_id,
         operations=operations,
         grants=granted_operations,
         capabilities=(
             key_value_store_registry.capabilities_for(
-                instance.provider_id, KeyValueStoreKind(instance.store_kind)
+                instance.provider_id,
+                KeyValueStoreKind(instance.store_kind),
+                vault_settings,
             )
             if available
             else key_value_store_registry.capabilities_for(
@@ -424,14 +451,23 @@ async def create_store_instance(
             )
         settings_data = {}
     else:
-        if data.consul is None:
+        provider_settings = data.consul if data.provider_id == "consul" else data.vault
+        if provider_settings is None:
             raise HTTPException(
-                status_code=400, detail="Consul connection settings are required"
+                status_code=400, detail="Provider connection settings are required"
             )
         try:
-            validate_provider_network(data.consul)
+            validate_provider_network(provider_settings)
         except KeyValueStoreError as error:
             raise _http_error(error) from error
+        if (
+            data.provider_id in {"vault", "openbao"}
+            and data.store_kind != KeyValueStoreKind.SECRET
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Vault-compatible providers require secret stores",
+            )
         operations = (
             data.operations
             if data.operations is not None
@@ -447,7 +483,7 @@ async def create_store_instance(
                 ]
             )
         )
-        settings_data = data.consul.model_dump(mode="json", by_alias=True)
+        settings_data = provider_settings.model_dump(mode="json", by_alias=True)
 
     try:
         encrypted_credential = encrypt_credential(data.credential)
@@ -501,14 +537,14 @@ async def update_store_instance(
     template = _template_for_instance(instance, user.id)
 
     if template is None:
-        settings = data.consul
+        settings = data.consul if instance.provider_id == "consul" else data.vault
         if settings is not None:
             try:
                 validate_provider_network(settings)
             except KeyValueStoreError as error:
                 raise _http_error(error) from error
             instance.settings = settings.model_dump(mode="json", by_alias=True)
-    elif data.consul is not None:
+    elif data.consul is not None or data.vault is not None:
         raise HTTPException(
             status_code=400, detail="Shared template settings cannot be changed here"
         )
@@ -675,7 +711,17 @@ async def execute_store_operation(
                 )
 
     capabilities = key_value_store_registry.capabilities_for(
-        instance.provider_id, KeyValueStoreKind(instance.store_kind)
+        instance.provider_id,
+        KeyValueStoreKind(instance.store_kind),
+        (
+            template.vault
+            if template is not None and instance.provider_id in {"vault", "openbao"}
+            else (
+                VaultInstanceSettings.model_validate(instance.settings)
+                if instance.provider_id in {"vault", "openbao"}
+                else None
+            )
+        ),
     )
     if not getattr(capabilities, request.operation.value, False):
         raise HTTPException(

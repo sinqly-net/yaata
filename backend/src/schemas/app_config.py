@@ -47,9 +47,12 @@ class AppConfig(BaseModel):
             for value in self.key_value_store_allowed_networks
         ]
         for template in self.key_value_store_templates:
-            if template.provider_id != "consul":
+            if template.provider_id not in {"consul", "vault", "openbao"}:
                 continue
-            address = ipaddress.ip_address(urlsplit(template.consul.base_url).hostname)
+            settings = (
+                template.consul if template.provider_id == "consul" else template.vault
+            )
+            address = ipaddress.ip_address(urlsplit(settings.base_url).hostname)
             if not any(
                 address.version == network.version and address in network
                 for network in networks

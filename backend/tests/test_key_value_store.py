@@ -346,13 +346,19 @@ class KeyValueRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.exception.status_code, 403)
         create_adapter.assert_not_called()
 
-    async def test_provider_catalog_marks_only_consul_supported(self):
+    async def test_provider_catalog_marks_implemented_providers_supported(self):
         providers = await list_store_providers()
         self.assertTrue(
             next(item for item in providers if item["id"] == "consul")["supported"]
         )
-        self.assertFalse(
+        self.assertTrue(
             next(item for item in providers if item["id"] == "vault")["supported"]
+        )
+        self.assertTrue(
+            next(item for item in providers if item["id"] == "openbao")["supported"]
+        )
+        self.assertFalse(
+            next(item for item in providers if item["id"] == "redis")["supported"]
         )
 
     @staticmethod

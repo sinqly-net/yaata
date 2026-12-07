@@ -9,6 +9,7 @@ from schemas.key_value_store import (
     KeyValueOperationRequest,
     KeyValuePath,
     KeyValueStoreInstanceCreate,
+    VaultInstanceSettings,
 )
 
 
@@ -74,6 +75,39 @@ class KeyValueStoreSchemaTests(unittest.TestCase):
             value="https://service.example",
         )
         self.assertEqual(request.value, "https://service.example")
+
+    def test_vault_compatible_settings_require_safe_https_and_secret_kind(self):
+        settings = VaultInstanceSettings(
+            baseUrl="https://192.0.2.10:8200", mount="kv/apps", kvVersion=2
+        )
+        self.assertEqual(settings.kv_version, 2)
+        self.assertEqual(settings.mount, "kv/apps")
+
+        with self.assertRaises(ValidationError):
+            VaultInstanceSettings(baseUrl="http://192.0.2.10:8200")
+        with self.assertRaises(ValidationError):
+            VaultInstanceSettings(baseUrl="https://vault.example:8200")
+        with self.assertRaises(ValidationError):
+            VaultInstanceSettings(baseUrl="https://192.0.2.10:8200", mount="../unsafe")
+
+        with self.assertRaises(ValidationError):
+            KeyValueStoreInstanceCreate(
+                workspaceId=uuid4(),
+                providerId="vault",
+                displayName="Vault",
+                storeKind="kv",
+                vault={"baseUrl": "https://192.0.2.10:8200"},
+            )
+
+        valid = KeyValueStoreInstanceCreate(
+            workspaceId=uuid4(),
+            providerId="openbao",
+            displayName="OpenBao",
+            storeKind="secret",
+            vault={"baseUrl": "https://192.0.2.10:8200", "kvVersion": 1},
+            credential="token",
+        )
+        self.assertEqual(valid.provider_id, "openbao")
 
 
 if __name__ == "__main__":

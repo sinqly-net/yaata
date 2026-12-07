@@ -5,7 +5,10 @@ from datetime import datetime
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,7 +45,27 @@ from utils.current_user import get_current_user
 from utils.workspace_permissions import require_workspace_access
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/kv", tags=["KEY_VALUE_STORES"])
+
+
+class KeyValueStoreRoute(APIRoute):
+    def get_route_handler(self):
+        original_handler = super().get_route_handler()
+
+        async def route_handler(request: Request):
+            try:
+                return await original_handler(request)
+            except RequestValidationError:
+                return JSONResponse(
+                    status_code=422,
+                    content={"detail": "Invalid key-value store request"},
+                )
+
+        return route_handler
+
+
+router = APIRouter(
+    prefix="/kv", tags=["KEY_VALUE_STORES"], route_class=KeyValueStoreRoute
+)
 
 
 def _http_error(error: KeyValueStoreError) -> HTTPException:
@@ -537,7 +560,24 @@ async def update_store_instance(
     template = _template_for_instance(instance, user.id)
 
     if template is None:
-        settings = data.consul if instance.provider_id == "consul" else data.vault
+        if instance.provider_id == "consul":
+            if data.vault is not None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Store settings do not match the configured provider",
+                )
+            settings = data.consul
+        elif instance.provider_id in {"vault", "openbao"}:
+            if data.consul is not None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Store settings do not match the configured provider",
+                )
+            settings = data.vault
+        else:
+            raise HTTPException(
+                status_code=501, detail="This store provider is not supported"
+            )
         if settings is not None:
             try:
                 validate_provider_network(settings)

@@ -9,6 +9,7 @@ from schemas.key_value_store import (
     KeyValueOperationRequest,
     KeyValuePath,
     KeyValueStoreInstanceCreate,
+    KeyValueStoreInstanceUpdate,
     VaultInstanceSettings,
 )
 
@@ -108,6 +109,27 @@ class KeyValueStoreSchemaTests(unittest.TestCase):
             credential="token",
         )
         self.assertEqual(valid.provider_id, "openbao")
+
+    def test_empty_update_credential_keeps_existing_credential_unless_replaced(self):
+        update = KeyValueStoreInstanceUpdate(
+            displayName="Consul",
+            credential="",
+            operations=["get"],
+            paths=[],
+        )
+        self.assertEqual(update.credential, "")
+        self.assertFalse(update.replace_credential)
+
+        for credential, replace_credential in (("new-token", False), ("", True)):
+            with self.subTest(credential=credential, replace=replace_credential):
+                with self.assertRaises(ValidationError):
+                    KeyValueStoreInstanceUpdate(
+                        displayName="Consul",
+                        credential=credential,
+                        replaceCredential=replace_credential,
+                        operations=["get"],
+                        paths=[],
+                    )
 
 
 if __name__ == "__main__":

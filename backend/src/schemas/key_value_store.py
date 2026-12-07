@@ -386,9 +386,15 @@ class KeyValueStoreInstanceUpdate(BaseModel):
             raise ValueError(
                 "Credential cannot be replaced and cleared at the same time"
             )
-        if self.replace_credential and not self.credential:
+        if self.replace_credential and not (
+            self.credential and self.credential.strip()
+        ):
             raise ValueError("Replacement credential cannot be empty")
-        if not self.replace_credential and self.credential is not None:
+        if (
+            not self.replace_credential
+            and self.credential is not None
+            and self.credential.strip()
+        ):
             raise ValueError("Set replaceCredential to update the credential")
         if self.consul is not None and self.vault is not None:
             raise ValueError("Only one provider configuration can be updated")

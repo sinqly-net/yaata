@@ -1,7 +1,7 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {By} from '@angular/platform-browser';
 import {signal} from '@angular/core';
-import {Router} from '@angular/router';
+import {provideRouter} from '@angular/router';
 import {of} from 'rxjs';
 import {CollectionSelection} from './collection-selection.component';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
@@ -63,7 +63,7 @@ describe('CollectionSelection', () => {
         {provide: WorkspaceService, useValue: mockWorkspaceService},
         {provide: Auth, useValue: mockAuth},
         {provide: CollectionService, useValue: mockCollectionService},
-        {provide: Router, useValue: {navigate: vi.fn()}},
+        provideRouter([]),
       ],
     }).compileComponents();
 

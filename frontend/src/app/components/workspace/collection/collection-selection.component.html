@@ -44,6 +44,16 @@
 
   @if (globalSelectionStore.selectedWorkspace?.()) {
     <div class="flex shrink-0 items-center gap-1">
+      <a
+        [routerLink]="['/workspace', globalSelectionStore.selectedWorkspace?.()?.workspace?.id, 'stores']"
+        class="flex items-center gap-1.5 rounded-lg border border-slate-600/70 bg-slate-700/70 px-2.5 py-1.5 text-xs text-slate-300 shadow-sm transition-colors hover:bg-slate-700 hover:text-white"
+        [attr.aria-label]="'keyValueStore.navigation' | i18n">
+        <svg class="h-3.5 w-3.5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <ellipse cx="12" cy="5" rx="8" ry="3" stroke-width="2" />
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5v14c0 1.657 3.582 3 8 3s8-1.343 8-3V5M4 12c0 1.657 3.582 3 8 3s8-1.343 8-3" />
+        </svg>
+        <span class="font-medium">{{ 'keyValueStore.navigation' | i18n }}</span>
+      </a>
       <button
         type="button"
         (click)="openRenameWorkspace()"

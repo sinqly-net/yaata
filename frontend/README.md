@@ -100,6 +100,51 @@ The authenticated endpoints are `POST /mqtt/publish` and `POST /mqtt/subscribe`,
 
 For a local Mosquitto smoke test, start a development broker with `mosquitto -p 1883 -v` and ensure it is reachable from the backend. Create a YAATA MQTT publish request with host `localhost`, port `1883`, and topic `yaata/test`; publish a text or JSON payload at each QoS level (0, 1, and 2). Create a subscribe request with topic filter `yaata/#`, try each subscription QoS, start live reading, and publish a second message with `mosquitto_pub -h localhost -p 1883 -t yaata/test -q 2 -m '{"hello":"yaata"}'` (or use another MQTT client). Compare the selected and received QoS values; a broker can negotiate a lower QoS for delivery. If Mosquitto is on the host while the backend runs in Docker, use `host.docker.internal` in the YAATA request.
 
+## Key-value and secret stores
+
+The **Key-value stores** action in a workspace opens its store console and connection manager. Personal connections are private to their owner by default; the owner may grant specific operations to individual workspace members. Workspace `read` or `write` access alone never exposes a connection. A shared connection does not reveal its stored credentials, and each user selects their own active named path.
+
+Apply migration `V14__key_value_store_instances.sql` before using this feature. Configure a server-side network allowlist and an encryption key in the backend `config.yaml`; never commit the encryption key or provide values through the browser:
+
+```yaml
+key_value_store_allowed_networks:
+  - 10.20.0.0/16
+key_value_store_encryption_key: "<at-least-32-character-random-secret-from-your-secret-manager>"
+```
+
+Generate a random key with a secret manager or `openssl rand -base64 48`. Keep it stable and backed up: changing it makes previously encrypted connection credentials unreadable. Every Consul endpoint must be an IP literal contained in `key_value_store_allowed_networks`; DNS names, redirects, environment HTTP proxies, and addresses outside the allowlist are rejected. HTTPS certificate verification is always enabled. Unencrypted HTTP is accepted only for loopback when both the connection's development option and the server allowlist permit loopback.
+
+Administrators may optionally publish workspace-scoped server templates. A template's endpoint must also be in the network allowlist, and each user must be listed explicitly with per-operation permissions. Secret templates use a `tokenEnv` reference to a backend process environment variable; neither the variable name nor its value is returned to the frontend. Example:
+
+```yaml
+key_value_store_allowed_networks:
+  - 10.20.0.0/16
+key_value_store_encryption_key: "<random-secret-from-secret-manager>"
+key_value_store_templates:
+  - id: shared-consul
+    providerId: consul
+    displayName: Shared Consul
+    storeKind: kv
+    workspaceId: 2bd2ff7e-bc30-43e0-8d23-fd15e3c7c75e
+    allowedUserIds:
+      - 12cdcb52-9011-4d16-b752-a22f8f2f25c1
+    permissions:
+      12cdcb52-9011-4d16-b752-a22f8f2f25c1:
+        - get
+        - exists
+        - health
+    consul:
+      baseUrl: https://10.20.1.15:8501
+      datacenter: dc1
+      timeoutSeconds: 3
+```
+
+Users can also create personal Consul connections directly in the workspace view. Tokens are encrypted with Fernet using a key derived from the configured server secret, never returned by API responses, and preserved when an edit leaves the credential field blank. For Consul `secret` stores, the default permissions are read and health only; enable writes/deletes only when required. Named paths are relative prefixes, reject absolute paths and traversal, and are selected separately by each user. Requests include the selected path ID, which the backend revalidates before combining it with the relative key.
+
+The shared authenticated API exposes `GET /kv/providers`, `GET /kv/templates?workspaceId=…`, `GET /kv/instances?workspaceId=…`, `POST /kv/instances`, `PUT`/`DELETE /kv/instances/{id}`, `PUT /kv/instances/{id}/selection`, `POST /kv/instances/{id}/test`, and the common data route `POST /kv/operations`. The backend checks workspace access, owner/grant permissions, template authorization, provider capabilities, and path membership on every operation. Adapter responses are bounded to 1 MiB and values to 512 KiB; each backend process pools at most 100 HTTP connections globally and limits each configured store to 10 concurrent operations. Connections close on backend shutdown. Logs omit keys, values, tokens, and provider response bodies.
+
+The only implemented provider is HashiCorp Consul KV. It supports `get`, `set`, `delete`, `exists`, health checks, UTF-8/Base64 values, and Consul compare-and-set writes via `ModifyIndex`. Listing is deliberately disabled because the Consul KV API does not provide safe bounded pagination; TTL, historical versions, conditional delete, and persisted content-type metadata are not simulated. Provider names in the catalog marked unsupported are not usable. Redis, Valkey, Memcached, etcd, DynamoDB, RocksDB, LevelDB, Vault, OpenBao, AWS/Azure/Google secret stores, Infisical, Doppler, and Akeyless still require separate tested adapters.
+
 ## Additional Resources
 
 For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.

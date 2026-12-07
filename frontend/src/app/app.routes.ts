@@ -13,6 +13,10 @@ export const routes: Routes = [
             component: Workspace,
           },
           {
+            path: 'stores',
+            loadComponent: () => import('components/key-value-stores/key-value-stores.component').then(module => module.KeyValueStoresComponent),
+          },
+          {
             path: 'collection',
             children: [
               {

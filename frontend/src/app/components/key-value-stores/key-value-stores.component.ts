@@ -1,0 +1,450 @@
+import {Component, inject, signal} from '@angular/core';
+import {ActivatedRoute, Router, RouterLink} from '@angular/router';
+import {FormsModule} from '@angular/forms';
+import {I18nPipe} from 'pipes/i18n.pipe';
+import {KeyValueStoreService} from 'services/key-value-store.service';
+import {WorkspaceService} from 'services/workspace';
+import {Auth} from 'services/auth';
+import {WorkspaceMember} from 'types/WorkspaceAccess';
+import {
+  ConsulStoreSettings,
+  KeyValueEncoding,
+  KeyValueOperation,
+  KeyValueOperationResponse,
+  KeyValueProvider,
+  KeyValueStoreGrant,
+  KeyValueStoreInstance,
+  KeyValueStorePath,
+  KeyValueStoreTemplate,
+} from 'types/KeyValueStore';
+import {UUID} from 'types/UUID';
+import {CollectionSelection} from 'components/workspace/collection/collection-selection.component';
+import {GlobalSelectionStore} from 'stores/global-selection-store';
+
+interface StoreForm {
+  displayName: string;
+  templateId: string;
+  storeKind: 'kv' | 'secret';
+  baseUrl: string;
+  datacenter: string;
+  namespace: string;
+  allowHttpLoopback: boolean;
+  timeoutSeconds: number;
+  credential: string;
+  clearCredential: boolean;
+  operations: KeyValueOperation[];
+  paths: KeyValueStorePath[];
+  grants: KeyValueStoreGrant[];
+}
+
+const supportedOperations: KeyValueOperation[] = ['get', 'set', 'delete', 'exists', 'health'];
+
+@Component({
+  selector: 'app-key-value-stores',
+  imports: [CollectionSelection, FormsModule, RouterLink, I18nPipe],
+  templateUrl: './key-value-stores.component.html',
+  styleUrl: './key-value-stores.component.scss',
+})
+export class KeyValueStoresComponent {
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly storeService = inject(KeyValueStoreService);
+  private readonly workspaceService = inject(WorkspaceService);
+  private readonly auth = inject(Auth);
+  private readonly globalSelectionStore = inject(GlobalSelectionStore);
+
+  protected readonly workspaceId = signal<UUID | null>(null);
+  protected readonly providers = signal<KeyValueProvider[]>([]);
+  protected readonly templates = signal<KeyValueStoreTemplate[]>([]);
+  protected readonly instances = signal<KeyValueStoreInstance[]>([]);
+  protected readonly members = signal<WorkspaceMember[]>([]);
+  protected readonly selectedInstance = signal<KeyValueStoreInstance | null>(null);
+  protected readonly selectedPathId = signal<UUID | null>(null);
+  protected readonly isLoading = signal(true);
+  protected readonly isSaving = signal(false);
+  protected readonly isExecuting = signal(false);
+  protected readonly isFormOpen = signal(false);
+  protected readonly errorKey = signal<string | null>(null);
+  protected readonly connectionStatusKey = signal<string | null>(null);
+  protected readonly operationErrorKey = signal<string | null>(null);
+  protected readonly lastResult = signal<KeyValueOperationResponse | null>(null);
+  protected readonly storeKey = signal('');
+  protected readonly storeValue = signal('');
+  protected readonly encoding = signal<KeyValueEncoding>('utf8');
+  protected readonly ifVersion = signal('');
+  protected readonly supportedOperations = supportedOperations;
+  protected form: StoreForm = this.emptyForm();
+  protected editingInstanceId: UUID | null = null;
+
+  constructor() {
+    this.route.paramMap.subscribe(params => {
+      const workspaceId = params.get('workspace_id');
+      if (!workspaceId) {
+        void this.router.navigate(['/workspace']);
+        return;
+      }
+      this.globalSelectionStore.selectWorkspaceFromRoute(workspaceId);
+      this.workspaceId.set(workspaceId);
+      this.loadWorkspaceData(workspaceId);
+    });
+  }
+
+  private emptyForm(): StoreForm {
+    return {
+      displayName: '',
+      templateId: '',
+      storeKind: 'kv',
+      baseUrl: '',
+      datacenter: '',
+      namespace: '',
+      allowHttpLoopback: false,
+      timeoutSeconds: 3,
+      credential: '',
+      clearCredential: false,
+      operations: ['get', 'set', 'delete', 'exists', 'health'],
+      paths: [],
+      grants: [],
+    };
+  }
+
+  private loadWorkspaceData(workspaceId: UUID) {
+    this.isLoading.set(true);
+    this.errorKey.set(null);
+    this.storeService.getProviders().subscribe({
+      next: providers => this.providers.set(providers),
+      error: () => this.providers.set([]),
+    });
+    this.storeService.getTemplates(workspaceId).subscribe({
+      next: templates => this.templates.set(templates),
+      error: () => this.templates.set([]),
+    });
+    this.workspaceService.getWorkspaceAccess(workspaceId).subscribe({
+      next: members => this.members.set(members),
+      error: () => this.members.set([]),
+    });
+    this.refreshInstances(workspaceId);
+  }
+
+  private refreshInstances(workspaceId = this.workspaceId()) {
+    if (!workspaceId) return;
+    this.storeService.getInstances(workspaceId).subscribe({
+      next: instances => {
+        this.instances.set(instances);
+        const selected = instances.find(instance => instance.id === this.selectedInstance()?.id) ?? null;
+        this.selectedInstance.set(selected);
+        this.selectedPathId.set(selected?.selectedPathId ?? null);
+        this.isLoading.set(false);
+      },
+      error: () => {
+        this.errorKey.set('keyValueStore.errors.load');
+        this.isLoading.set(false);
+      },
+    });
+  }
+
+  protected openCreate() {
+    this.editingInstanceId = null;
+    this.selectedInstance.set(null);
+    this.selectedPathId.set(null);
+    this.form = this.emptyForm();
+    this.isFormOpen.set(true);
+    this.errorKey.set(null);
+  }
+
+  protected openEdit(instance: KeyValueStoreInstance) {
+    if (!instance.canManage) return;
+    this.editingInstanceId = instance.id;
+    this.selectedInstance.set(instance);
+    this.selectedPathId.set(instance.selectedPathId);
+    this.form = {
+      ...this.emptyForm(),
+      displayName: instance.displayName,
+      templateId: instance.templateId ?? '',
+      storeKind: instance.storeKind,
+      baseUrl: instance.consul?.baseUrl ?? '',
+      datacenter: instance.consul?.datacenter ?? '',
+      namespace: instance.consul?.namespace ?? '',
+      allowHttpLoopback: instance.consul?.allowHttpLoopback ?? false,
+      timeoutSeconds: instance.consul?.timeoutSeconds ?? 3,
+      operations: [...instance.operations],
+      paths: instance.paths.map(path => ({...path})),
+      grants: this.grantsForForm(instance),
+    };
+    this.isFormOpen.set(true);
+    this.errorKey.set(null);
+  }
+
+  private grantsForForm(instance: KeyValueStoreInstance): KeyValueStoreGrant[] {
+    return this.members().flatMap(member => {
+      const userId = member.user?.id;
+      if (!userId || userId === this.auth.currentUser?.id) return [];
+      const operations = instance.grants?.[userId] ?? [];
+      return operations.length ? [{userId, operations: [...operations]}] : [];
+    });
+  }
+
+  protected closeForm() {
+    if (this.isSaving()) return;
+    this.isFormOpen.set(false);
+    this.errorKey.set(null);
+  }
+
+  protected onTemplateChange(templateId: string) {
+    this.form.templateId = templateId;
+    const template = this.templates().find(item => item.id === templateId);
+    if (!template || !template.supported) return;
+    this.form.storeKind = template.storeKind;
+    this.form.operations = [...template.operations];
+  }
+
+  protected onStoreKindChange(storeKind: 'kv' | 'secret') {
+    this.form.storeKind = storeKind;
+    this.form.operations = storeKind === 'secret'
+      ? ['get', 'health']
+      : ['get', 'set', 'delete', 'exists', 'health'];
+  }
+
+  protected toggleOperation(operation: KeyValueOperation, event: Event) {
+    const checked = (event.target as HTMLInputElement).checked;
+    this.form.operations = checked
+      ? [...new Set([...this.form.operations, operation])]
+      : this.form.operations.filter(item => item !== operation);
+  }
+
+  protected toggleGrant(userId: UUID, operation: KeyValueOperation, event: Event) {
+    const checked = (event.target as HTMLInputElement).checked;
+    const current = this.form.grants.find(grant => grant.userId === userId)?.operations ?? [];
+    const operations = checked
+      ? [...new Set([...current, operation])]
+      : current.filter(item => item !== operation);
+    this.form.grants = this.form.grants.filter(grant => grant.userId !== userId);
+    if (operations.length) this.form.grants.push({userId, operations});
+  }
+
+  protected grantHas(userId: UUID, operation: KeyValueOperation): boolean {
+    return this.form.grants.find(grant => grant.userId === userId)?.operations.includes(operation) ?? false;
+  }
+
+  protected addPath() {
+    this.form.paths = [...this.form.paths, {id: this.newId(), name: '', basePath: ''}];
+  }
+
+  protected removePath(pathId: UUID) {
+    this.form.paths = this.form.paths.filter(path => path.id !== pathId);
+  }
+
+  private newId(): UUID {
+    if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, character => {
+      const random = Math.random() * 16 | 0;
+      return (character === 'x' ? random : random & 0x3 | 0x8).toString(16);
+    });
+  }
+
+  protected saveInstance() {
+    const workspaceId = this.workspaceId();
+    const template = this.selectedTemplate();
+    if (!workspaceId || !this.form.displayName.trim() || this.isSaving()) return;
+    if (template && !template.supported) return;
+    if (!template && !this.form.baseUrl.trim()) {
+      this.errorKey.set('keyValueStore.errors.endpointRequired');
+      return;
+    }
+    const pathNames = this.form.paths.map(path => path.name.trim().toLocaleLowerCase());
+    if (
+      this.form.paths.some(path =>
+        !path.name.trim()
+        || path.basePath.startsWith('/')
+        || path.basePath.includes('\\')
+        || path.basePath.split('/').some(segment => segment === '.' || segment === '..'),
+      )
+      || new Set(pathNames).size !== pathNames.length
+    ) {
+      this.errorKey.set('keyValueStore.errors.invalidPaths');
+      return;
+    }
+    this.isSaving.set(true);
+    this.errorKey.set(null);
+    const payload = {
+      ...(this.editingInstanceId ? {} : {workspaceId, providerId: template?.providerId ?? 'consul', storeKind: template?.storeKind ?? this.form.storeKind}),
+      displayName: this.form.displayName.trim(),
+      ...(this.editingInstanceId
+        ? (template ? {} : {consul: this.consulSettings()})
+        : (template ? {templateId: template.id} : {consul: this.consulSettings()})),
+      ...(this.form.credential ? {credential: this.form.credential} : {}),
+      ...(this.editingInstanceId
+        ? {replaceCredential: !!this.form.credential, clearCredential: this.form.clearCredential}
+        : {}),
+      operations: this.form.operations,
+      paths: this.form.paths.map(path => ({...path, name: path.name.trim(), basePath: path.basePath.trim()})),
+      grants: this.form.grants,
+    };
+    const request = this.editingInstanceId
+      ? this.storeService.updateInstance(this.editingInstanceId, payload)
+      : this.storeService.createInstance(payload);
+    request.subscribe({
+      next: instance => {
+        this.isSaving.set(false);
+        this.isFormOpen.set(false);
+        this.form.credential = '';
+        this.selectedInstance.set(instance);
+        this.instances.update(items => {
+          const exists = items.some(item => item.id === instance.id);
+          return exists ? items.map(item => item.id === instance.id ? instance : item) : [...items, instance];
+        });
+        this.selectedPathId.set(instance.selectedPathId);
+        if (!this.editingInstanceId && instance.paths.length === 1) {
+          this.selectPath(instance.paths[0].id);
+        }
+        this.editingInstanceId = null;
+      },
+      error: () => {
+        this.isSaving.set(false);
+        this.errorKey.set('keyValueStore.errors.save');
+      },
+    });
+  }
+
+  private consulSettings(): ConsulStoreSettings {
+    return {
+      baseUrl: this.form.baseUrl.trim(),
+      datacenter: this.form.datacenter.trim() || null,
+      namespace: this.form.namespace.trim() || null,
+      allowHttpLoopback: this.form.allowHttpLoopback,
+      timeoutSeconds: Number(this.form.timeoutSeconds) || 3,
+    };
+  }
+
+  protected selectInstance(instance: KeyValueStoreInstance) {
+    this.selectedInstance.set(instance);
+    this.selectedPathId.set(instance.selectedPathId);
+    this.lastResult.set(null);
+    this.operationErrorKey.set(null);
+    this.connectionStatusKey.set(null);
+    this.isFormOpen.set(false);
+  }
+
+  protected selectPath(pathId: UUID | null) {
+    const instance = this.selectedInstance();
+    if (!instance || !pathId) {
+      this.selectedPathId.set(null);
+      if (instance) this.storeService.selectPath(instance.id, null).subscribe();
+      return;
+    }
+    this.storeService.selectPath(instance.id, pathId).subscribe({
+      next: () => {
+        this.selectedPathId.set(pathId);
+        this.selectedInstance.update(current => current ? {...current, selectedPathId: pathId} : null);
+        this.instances.update(items => items.map(item => item.id === instance.id ? {...item, selectedPathId: pathId} : item));
+      },
+      error: () => this.operationErrorKey.set('keyValueStore.errors.pathSelection'),
+    });
+  }
+
+  protected testConnection() {
+    const instance = this.selectedInstance();
+    if (!instance || this.isExecuting()) return;
+    this.isExecuting.set(true);
+    this.connectionStatusKey.set(null);
+    this.storeService.testConnection(instance.id).subscribe({
+      next: result => {
+        this.isExecuting.set(false);
+        this.connectionStatusKey.set(result.healthy ? 'keyValueStore.connection.healthy' : 'keyValueStore.connection.unhealthy');
+      },
+      error: () => {
+        this.isExecuting.set(false);
+        this.connectionStatusKey.set('keyValueStore.errors.connection');
+      },
+    });
+  }
+
+  protected execute(operation: KeyValueOperation) {
+    const instance = this.selectedInstance();
+    if (!instance || this.isExecuting() || !instance.operations.includes(operation)) return;
+    if (operation !== 'health' && instance.paths.length && !this.selectedPathId()) {
+      this.operationErrorKey.set('keyValueStore.errors.pathRequired');
+      return;
+    }
+    if (['get', 'set', 'delete', 'exists'].includes(operation) && !this.storeKey().trim()) {
+      this.operationErrorKey.set('keyValueStore.errors.keyRequired');
+      return;
+    }
+    this.isExecuting.set(true);
+    this.operationErrorKey.set(null);
+    this.lastResult.set(null);
+    this.storeService.execute({
+      instanceId: instance.id,
+      pathId: operation === 'health' ? null : this.selectedPathId(),
+      operation,
+      key: ['get', 'set', 'delete', 'exists'].includes(operation) ? this.storeKey().trim() : null,
+      value: operation === 'set' ? this.storeValue() : null,
+      options: {
+        encoding: this.encoding(),
+        ...(operation === 'set' && this.ifVersion().trim() ? {ifVersion: this.ifVersion().trim()} : {}),
+      },
+    }).subscribe({
+      next: result => {
+        this.isExecuting.set(false);
+        this.lastResult.set(result);
+        if (result.result.value !== undefined && result.result.value !== null) {
+          this.storeValue.set(result.result.value);
+          this.encoding.set(result.result.encoding ?? this.encoding());
+        }
+        if (result.result.version) this.ifVersion.set(result.result.version);
+      },
+      error: error => {
+        this.isExecuting.set(false);
+        this.operationErrorKey.set(error?.error?.detail?.code === 'conflict'
+          ? 'keyValueStore.errors.conflict'
+          : 'keyValueStore.errors.operation');
+      },
+    });
+  }
+
+  protected deleteInstance() {
+    const instance = this.selectedInstance();
+    if (!instance || !instance.isOwner || this.isSaving()) return;
+    this.isSaving.set(true);
+    this.storeService.deleteInstance(instance.id).subscribe({
+      next: () => {
+        this.isSaving.set(false);
+        this.instances.update(items => items.filter(item => item.id !== instance.id));
+        this.selectedInstance.set(null);
+        this.selectedPathId.set(null);
+        this.lastResult.set(null);
+      },
+      error: () => {
+        this.isSaving.set(false);
+        this.errorKey.set('keyValueStore.errors.delete');
+      },
+    });
+  }
+
+  protected memberName(member: WorkspaceMember): string {
+    return member.user?.name || member.user?.email || '';
+  }
+
+  protected isCurrentUser(userId: UUID | undefined): boolean {
+    return !!userId && userId === this.auth.currentUser?.id;
+  }
+
+  protected canExecute(operation: KeyValueOperation): boolean {
+    const instance = this.selectedInstance();
+    return !!instance
+      && instance.available
+      && instance.capabilities[operation]
+      && instance.operations.includes(operation);
+  }
+
+  protected hasSupportedProvider(): boolean {
+    return this.providers().some(provider => provider.id === 'consul' && provider.supported);
+  }
+
+  protected operationLabelKey(operation: KeyValueOperation): string {
+    return `keyValueStore.operations.${operation}`;
+  }
+
+  protected selectedTemplate(): KeyValueStoreTemplate | null {
+    return this.templates().find(template => template.id === this.form.templateId) ?? null;
+  }
+}

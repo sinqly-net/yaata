@@ -72,7 +72,105 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.session.cookie_name, "session_id")
         self.assertEqual(config.session.lifetime_seconds, 8 * 60 * 60)
         self.assertEqual(config.debug.level.value, "DEBUG")
+        self.assertEqual(config.key_value_store_allowed_networks, [])
+        self.assertEqual(config.key_value_store_templates, [])
         self.assertFalse(hasattr(config, "kafka_brokers"))
+
+    def test_key_value_store_template_endpoint_must_be_allowlisted(self):
+        invalid_config = VALID_CONFIG + """\
+key_value_store_allowed_networks:
+  - 10.1.0.0/16
+key_value_store_templates:
+  - id: shared-consul
+    providerId: consul
+    displayName: Shared Consul
+    storeKind: kv
+    workspaceId: 2bd2ff7e-bc30-43e0-8d23-fd15e3c7c75e
+    allowedUserIds:
+      - 12cdcb52-9011-4d16-b752-a22f8f2f25c1
+    consul:
+      baseUrl: https://192.0.2.10:8501
+"""
+
+        with self.assertRaises(ValidationError):
+            config_module.load_config(str(self.write_config(invalid_config)))
+
+    def test_allowed_template_loads_with_per_user_permissions_and_environment_reference(
+        self,
+    ):
+        valid_config = VALID_CONFIG + """\
+key_value_store_allowed_networks:
+  - 10.1.0.0/16
+key_value_store_encryption_key: "server-key-that-is-at-least-thirty-two-characters"
+key_value_store_templates:
+  - id: shared-consul
+    providerId: consul
+    displayName: Shared Consul
+    storeKind: secret
+    workspaceId: 2bd2ff7e-bc30-43e0-8d23-fd15e3c7c75e
+    allowedUserIds:
+      - 12cdcb52-9011-4d16-b752-a22f8f2f25c1
+    permissions:
+      12cdcb52-9011-4d16-b752-a22f8f2f25c1:
+        - get
+        - health
+    tokenEnv: CONSUL_SECRET_TOKEN
+    consul:
+      baseUrl: https://10.1.2.3:8501
+"""
+
+        config = config_module.load_config(str(self.write_config(valid_config)))
+
+        self.assertEqual(
+            config.key_value_store_templates[0]
+            .permissions.values()
+            .__iter__()
+            .__next__(),
+            ["get", "health"],
+        )
+        self.assertEqual(
+            config.key_value_store_templates[0].token_env, "CONSUL_SECRET_TOKEN"
+        )
+
+    def test_invalid_key_value_store_token_environment_name_is_rejected(self):
+        invalid_config = VALID_CONFIG + """\
+key_value_store_allowed_networks:
+  - 10.1.0.0/16
+key_value_store_templates:
+  - id: shared-consul
+    providerId: consul
+    displayName: Shared Consul
+    storeKind: secret
+    workspaceId: 2bd2ff7e-bc30-43e0-8d23-fd15e3c7c75e
+    tokenEnv: invalid-name
+    consul:
+      baseUrl: https://10.1.2.3:8501
+"""
+
+        with self.assertRaises(ValidationError):
+            config_module.load_config(str(self.write_config(invalid_config)))
+
+    def test_key_value_store_template_ids_must_be_unique(self):
+        template = """\
+  - id: shared-consul
+    providerId: consul
+    displayName: Shared Consul
+    storeKind: kv
+    workspaceId: 2bd2ff7e-bc30-43e0-8d23-fd15e3c7c75e
+    allowedUserIds:
+      - 12cdcb52-9011-4d16-b752-a22f8f2f25c1
+    consul:
+      baseUrl: https://10.1.2.3:8501
+"""
+        invalid_config = (
+            VALID_CONFIG
+            + "key_value_store_allowed_networks:\n  - 10.1.0.0/16\nkey_value_store_templates:\n"
+            + template
+            + template
+        )
+
+        with self.assertRaises(ValidationError):
+            config_module.load_config(str(self.write_config(invalid_config)))
 
     def test_yaml_values_override_schema_defaults(self):
         custom_config = VALID_CONFIG + """\

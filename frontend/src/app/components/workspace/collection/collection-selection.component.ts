@@ -1,5 +1,6 @@
 import {Component, effect, inject, signal, untracked, viewChild} from '@angular/core';
 import {FormsModule} from '@angular/forms';
+import {RouterLink} from '@angular/router';
 import {GlobalSelectionStore} from 'stores/global-selection-store';
 import {CollectionSelectComponent} from 'components/workspace/collection/collection-select/collection-select.component';
 import {WorkspaceModal} from 'components/workspace-selection/workspace-modal/workspace-modal.component';
@@ -16,6 +17,7 @@ import {WorkspaceAccess} from 'types/WorkspaceAccess';
   selector: 'app-collection-selection',
   imports: [
     FormsModule,
+    RouterLink,
     CollectionSelectComponent,
     WorkspaceModal,
     WorkspaceShareModal,

@@ -1,0 +1,331 @@
+<div class="space-y-4 p-4">
+  <app-collection-selection></app-collection-selection>
+
+  <section class="overflow-hidden rounded-xl border border-slate-700/80 bg-slate-900/80 shadow-lg">
+    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700/70 px-4 py-3">
+      <div>
+        <h1 class="text-sm font-semibold text-white">{{ 'keyValueStore.title' | i18n }}</h1>
+        <p class="mt-1 text-xs text-slate-400">{{ 'keyValueStore.description' | i18n }}</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <a [routerLink]="['/workspace', workspaceId()]" class="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs text-slate-300 hover:bg-slate-700">
+          {{ 'keyValueStore.backToWorkspace' | i18n }}
+        </a>
+        <button type="button" (click)="openCreate()" [disabled]="!hasSupportedProvider()" class="rounded-lg bg-sky-600 px-3 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50">
+          {{ 'keyValueStore.create' | i18n }}
+        </button>
+      </div>
+    </header>
+
+    <p class="border-b border-slate-800 bg-slate-950/60 px-4 py-2 text-[11px] leading-relaxed text-amber-200/90">
+      {{ 'keyValueStore.securityNotice' | i18n }}
+    </p>
+
+    @if (errorKey(); as error) {
+      <p role="alert" class="mx-4 mt-4 rounded-lg border border-rose-800/70 bg-rose-950/30 px-3 py-2 text-xs text-rose-300">{{ error | i18n }}</p>
+    }
+
+    @if (!hasSupportedProvider()) {
+      <p class="m-4 rounded-lg border border-amber-800/70 bg-amber-950/30 p-3 text-xs text-amber-200">{{ 'keyValueStore.errors.noProvider' | i18n }}</p>
+    }
+
+    <div class="grid min-h-[480px] lg:grid-cols-[260px_minmax(0,1fr)]">
+      <aside class="border-b border-slate-700/70 bg-slate-950/40 p-3 lg:border-b-0 lg:border-r">
+        <div class="mb-2 flex items-center justify-between px-1">
+          <h2 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{{ 'keyValueStore.instances' | i18n }}</h2>
+          @if (isLoading()) {
+            <span class="text-[10px] text-slate-500">{{ 'keyValueStore.loading' | i18n }}</span>
+          }
+        </div>
+        <div class="space-y-1">
+          @for (instance of instances(); track instance.id) {
+            <button
+              type="button"
+              (click)="selectInstance(instance)"
+              [attr.aria-current]="selectedInstance()?.id === instance.id ? 'true' : null"
+              class="flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors"
+              [class.border-sky-500/60]="selectedInstance()?.id === instance.id"
+              [class.bg-sky-950/40]="selectedInstance()?.id === instance.id"
+              [class.border-transparent]="selectedInstance()?.id !== instance.id"
+              [class.hover:bg-slate-800]="selectedInstance()?.id !== instance.id">
+              <span class="min-w-0">
+                <span class="block truncate text-xs font-medium text-slate-200">{{ instance.displayName }}</span>
+                <span class="mt-0.5 block text-[10px] text-slate-500">{{ ('keyValueStore.kind.' + instance.storeKind) | i18n }} · {{ instance.providerId }}</span>
+              </span>
+              <span class="shrink-0 rounded px-1.5 py-0.5 text-[9px]" [class.bg-emerald-950]="instance.available" [class.text-emerald-300]="instance.available" [class.bg-amber-950]="!instance.available" [class.text-amber-300]="!instance.available">
+                {{ (instance.available ? 'keyValueStore.status.available' : 'keyValueStore.status.unavailable') | i18n }}
+              </span>
+            </button>
+          } @empty {
+            @if (!isLoading()) {
+              <p class="rounded-lg border border-dashed border-slate-700 px-3 py-4 text-center text-xs text-slate-500">{{ 'keyValueStore.empty' | i18n }}</p>
+            }
+          }
+        </div>
+
+        @if (providers().length) {
+          <div class="mt-5 border-t border-slate-800 pt-3">
+            <h3 class="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{{ 'keyValueStore.providerStatus' | i18n }}</h3>
+            <ul class="space-y-1">
+              @for (provider of providers(); track provider.id) {
+                <li class="flex justify-between gap-2 text-[10px]" [class.text-slate-400]="provider.supported" [class.text-slate-600]="!provider.supported">
+                  <span>{{ provider.displayName }}</span>
+                  <span>{{ (provider.supported ? 'keyValueStore.status.supported' : 'keyValueStore.status.notSupported') | i18n }}</span>
+                </li>
+              }
+            </ul>
+          </div>
+        }
+      </aside>
+
+      <main class="min-w-0 p-4">
+        @if (isFormOpen()) {
+          <form (ngSubmit)="saveInstance()" class="space-y-4">
+            <div class="flex items-center justify-between gap-3">
+              <h2 class="text-sm font-semibold text-white">{{ (editingInstanceId ? 'keyValueStore.editTitle' : 'keyValueStore.createTitle') | i18n }}</h2>
+              <button type="button" (click)="closeForm()" class="rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white">{{ 'keyValueStore.cancel' | i18n }}</button>
+            </div>
+
+            <label class="block space-y-1">
+              <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.name' | i18n }}</span>
+              <input name="displayName" [(ngModel)]="form.displayName" maxlength="128" required class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500" />
+            </label>
+
+            @if (!editingInstanceId) {
+              <label class="block space-y-1">
+                <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.template' | i18n }}</span>
+                <select name="templateId" [ngModel]="form.templateId" (ngModelChange)="onTemplateChange($event)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500">
+                  <option value="">{{ 'keyValueStore.fields.customConsul' | i18n }}</option>
+                  @for (template of templates(); track template.id) {
+                    @if (template.supported) {
+                      <option [value]="template.id">{{ template.displayName }}</option>
+                    }
+                  }
+                </select>
+                @for (template of templates(); track template.id) {
+                  @if (!template.supported) {
+                    <p class="text-[10px] text-amber-300">{{ 'keyValueStore.templateUnavailable' | i18n: {name: template.displayName} }}</p>
+                  }
+                }
+              </label>
+            }
+
+            @if (!selectedTemplate()) {
+              <div class="grid gap-3 sm:grid-cols-2">
+                @if (!editingInstanceId) {
+                  <label class="block space-y-1">
+                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.kind' | i18n }}</span>
+                    <select name="storeKind" [ngModel]="form.storeKind" (ngModelChange)="onStoreKindChange($event)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+                      <option value="kv">{{ 'keyValueStore.kind.kv' | i18n }}</option>
+                      <option value="secret">{{ 'keyValueStore.kind.secret' | i18n }}</option>
+                    </select>
+                  </label>
+                }
+                <label class="block space-y-1 sm:col-span-2">
+                  <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.endpoint' | i18n }}</span>
+                  <input name="baseUrl" [(ngModel)]="form.baseUrl" maxlength="256" required placeholder="https://10.0.0.10:8501" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500" />
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.datacenter' | i18n }}</span>
+                  <input name="datacenter" [(ngModel)]="form.datacenter" maxlength="128" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.namespace' | i18n }}</span>
+                  <input name="namespace" [(ngModel)]="form.namespace" maxlength="128" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                </label>
+                <label class="flex items-center gap-2 text-[11px] text-slate-400 sm:col-span-2">
+                  <input name="allowHttpLoopback" type="checkbox" [(ngModel)]="form.allowHttpLoopback" class="rounded border-slate-600 bg-slate-800 text-sky-500" />
+                  {{ 'keyValueStore.fields.allowLoopbackHttp' | i18n }}
+                </label>
+              </div>
+            } @else {
+              <p class="rounded-lg border border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-400">{{ 'keyValueStore.sharedTemplateInfo' | i18n: {name: selectedTemplate()?.displayName} }}</p>
+            }
+
+            <label class="block space-y-1">
+              <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.credential' | i18n }}</span>
+              <input name="credential" type="password" autocomplete="new-password" [(ngModel)]="form.credential" maxlength="4096" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+              <span class="block text-[10px] text-slate-500">{{ (editingInstanceId ? 'keyValueStore.fields.credentialKeep' : 'keyValueStore.fields.credentialHelp') | i18n }}</span>
+            </label>
+            @if (editingInstanceId && selectedInstance()?.hasCredential) {
+              <label class="flex items-center gap-2 text-[11px] text-rose-300">
+                <input name="clearCredential" type="checkbox" [(ngModel)]="form.clearCredential" class="rounded border-slate-600 bg-slate-800 text-rose-500" />
+                {{ 'keyValueStore.fields.clearCredential' | i18n }}
+              </label>
+            }
+
+            <fieldset class="space-y-2 rounded-lg border border-slate-800 p-3">
+              <legend class="px-1 text-xs font-medium text-slate-300">{{ 'keyValueStore.permissions.operations' | i18n }}</legend>
+              <div class="flex flex-wrap gap-x-4 gap-y-2">
+                @for (operation of supportedOperations; track operation) {
+                  <label class="flex items-center gap-1.5 text-[11px] text-slate-400">
+                    <input type="checkbox" [checked]="form.operations.includes(operation)" (change)="toggleOperation(operation, $event)" class="rounded border-slate-600 bg-slate-800 text-sky-500" />
+                    {{ operationLabelKey(operation) | i18n }}
+                  </label>
+                }
+              </div>
+              @if (form.storeKind === 'secret') {
+                <p class="text-[10px] text-amber-300">{{ 'keyValueStore.permissions.secretDefault' | i18n }}</p>
+              }
+            </fieldset>
+
+            <section class="space-y-2 rounded-lg border border-slate-800 p-3">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-xs font-medium text-slate-300">{{ 'keyValueStore.paths.title' | i18n }}</h3>
+                  <p class="mt-0.5 text-[10px] text-slate-500">{{ 'keyValueStore.paths.description' | i18n }}</p>
+                </div>
+                <button type="button" (click)="addPath()" class="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[10px] text-slate-300 hover:bg-slate-700">{{ 'keyValueStore.paths.add' | i18n }}</button>
+              </div>
+              @for (path of form.paths; track path.id) {
+                <div class="grid gap-2 rounded-lg bg-slate-950/70 p-2 sm:grid-cols-[1fr_1.5fr_auto]">
+                  <input [name]="'path-name-' + path.id" [(ngModel)]="path.name" maxlength="80" [placeholder]="'keyValueStore.paths.name' | i18n" class="min-w-0 rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-white" />
+                  <input [name]="'path-prefix-' + path.id" [(ngModel)]="path.basePath" maxlength="512" [placeholder]="'keyValueStore.paths.prefix' | i18n" class="min-w-0 rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-white" />
+                  <button type="button" (click)="removePath(path.id)" [attr.aria-label]="'keyValueStore.paths.remove' | i18n" class="rounded-md px-2 text-rose-300 hover:bg-rose-950/50">×</button>
+                </div>
+              } @empty {
+                <p class="text-[10px] text-slate-500">{{ 'keyValueStore.paths.none' | i18n }}</p>
+              }
+            </section>
+
+            <section class="space-y-2 rounded-lg border border-slate-800 p-3">
+              <div>
+                <h3 class="text-xs font-medium text-slate-300">{{ 'keyValueStore.permissions.shareTitle' | i18n }}</h3>
+                <p class="mt-0.5 text-[10px] text-slate-500">{{ 'keyValueStore.permissions.shareDescription' | i18n }}</p>
+              </div>
+              @for (member of members(); track member.user?.id) {
+                @if (member.user; as memberUser) {
+                  @if (memberUser.id && !isCurrentUser(memberUser.id)) {
+                    <div class="rounded-lg bg-slate-950/70 p-2">
+                      <p class="mb-2 text-[11px] text-slate-300">{{ memberName(member) }}</p>
+                      <div class="flex flex-wrap gap-x-3 gap-y-1">
+                        @for (operation of supportedOperations; track operation) {
+                          <label class="flex items-center gap-1 text-[10px] text-slate-500">
+                            <input type="checkbox" [checked]="grantHas(memberUser.id, operation)" (change)="toggleGrant(memberUser.id, operation, $event)" class="rounded border-slate-600 bg-slate-800 text-sky-500" />
+                            {{ operationLabelKey(operation) | i18n }}
+                          </label>
+                        }
+                      </div>
+                    </div>
+                  }
+                }
+              } @empty {
+                <p class="text-[10px] text-slate-500">{{ 'keyValueStore.permissions.noMembers' | i18n }}</p>
+              }
+            </section>
+
+            @if (errorKey(); as error) {
+              <p role="alert" class="rounded-lg border border-rose-800/70 bg-rose-950/30 px-3 py-2 text-xs text-rose-300">{{ error | i18n }}</p>
+            }
+            <div class="flex justify-end gap-2 border-t border-slate-800 pt-3">
+              <button type="button" (click)="closeForm()" class="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800">{{ 'keyValueStore.cancel' | i18n }}</button>
+              <button type="submit" [disabled]="isSaving()" class="rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50">
+                {{ (isSaving() ? 'keyValueStore.saving' : 'keyValueStore.save') | i18n }}
+              </button>
+            </div>
+          </form>
+        } @else if (selectedInstance(); as instance) {
+          <div class="space-y-4">
+            <header class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 class="text-sm font-semibold text-white">{{ instance.displayName }}</h2>
+                <p class="mt-1 text-[11px] text-slate-500">{{ instance.providerId }} · {{ ('keyValueStore.kind.' + instance.storeKind) | i18n }}</p>
+              </div>
+              <div class="flex gap-2">
+                <button type="button" (click)="testConnection()" [disabled]="isExecuting() || !instance.available" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-[11px] text-slate-300 hover:bg-slate-700 disabled:opacity-50">{{ 'keyValueStore.testConnection' | i18n }}</button>
+                @if (instance.canManage) {
+                  <button type="button" (click)="openEdit(instance)" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-[11px] text-slate-300 hover:bg-slate-700">{{ 'keyValueStore.edit' | i18n }}</button>
+                }
+                @if (instance.isOwner) {
+                  <button type="button" (click)="deleteInstance()" [disabled]="isSaving()" class="rounded-lg border border-rose-900/70 bg-rose-950/30 px-3 py-2 text-[11px] text-rose-300 hover:bg-rose-950/70 disabled:opacity-50">{{ 'keyValueStore.delete' | i18n }}</button>
+                }
+              </div>
+            </header>
+
+            @if (!instance.available) {
+              <p role="status" class="rounded-lg border border-amber-800/70 bg-amber-950/30 p-3 text-xs text-amber-200">{{ 'keyValueStore.status.unavailableDetails' | i18n }}</p>
+            }
+            @if (connectionStatusKey(); as status) {
+              <p role="status" class="rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-xs text-slate-300">{{ status | i18n }}</p>
+            }
+            @if (instance.paths.length) {
+              <label class="block max-w-sm space-y-1">
+                <span class="text-xs text-slate-300">{{ 'keyValueStore.paths.select' | i18n }}</span>
+                <select [ngModel]="selectedPathId() ?? ''" (ngModelChange)="selectPath($event || null)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+                  <option value="">{{ 'keyValueStore.paths.choose' | i18n }}</option>
+                  @for (path of instance.paths; track path.id) {
+                    <option [value]="path.id">{{ path.name }} — {{ path.basePath || '/' }}</option>
+                  }
+                </select>
+              </label>
+            }
+
+            <section class="space-y-3 rounded-lg border border-slate-800 bg-slate-950/40 p-3">
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="block space-y-1 sm:col-span-2">
+                  <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.key' | i18n }}</span>
+                  <input [ngModel]="storeKey()" (ngModelChange)="storeKey.set($event)" [disabled]="!instance.available" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                </label>
+                <label class="block space-y-1 sm:col-span-2">
+                  <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.value' | i18n }}</span>
+                  <textarea [ngModel]="storeValue()" (ngModelChange)="storeValue.set($event)" rows="4" [disabled]="!instance.available" class="w-full resize-y rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white"></textarea>
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.encoding' | i18n }}</span>
+                  <select [ngModel]="encoding()" (ngModelChange)="encoding.set($event)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+                    <option value="utf8">UTF-8</option>
+                    <option value="base64">Base64</option>
+                  </select>
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.ifVersion' | i18n }}</span>
+                  <input [ngModel]="ifVersion()" (ngModelChange)="ifVersion.set($event)" inputmode="numeric" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                </label>
+              </div>
+
+              <div class="flex flex-wrap gap-2 border-t border-slate-800 pt-3">
+                @for (operation of supportedOperations; track operation) {
+                  <button type="button" (click)="execute(operation)" [disabled]="!canExecute(operation) || isExecuting() || operation !== 'health' && instance.paths.length > 0 && !selectedPathId()" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-[11px] text-slate-200 hover:border-sky-500/50 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40">
+                    {{ operationLabelKey(operation) | i18n }}
+                  </button>
+                }
+              </div>
+              @if (operationErrorKey(); as error) {
+                <p role="alert" class="rounded-lg border border-rose-800/70 bg-rose-950/30 px-3 py-2 text-xs text-rose-300">{{ error | i18n }}</p>
+              }
+              @if (lastResult(); as response) {
+                <div role="status" class="space-y-1 rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs text-slate-300">
+                  <p>{{ ('keyValueStore.operations.' + response.operation) | i18n }}: {{ 'keyValueStore.result.complete' | i18n }}</p>
+                  @if (response.result.found !== undefined && response.result.found !== null) {
+                    <p>{{ 'keyValueStore.result.found' | i18n }}: {{ (response.result.found ? 'keyValueStore.common.yes' : 'keyValueStore.common.no') | i18n }}</p>
+                  }
+                  @if (response.result.exists !== undefined && response.result.exists !== null) {
+                    <p>{{ 'keyValueStore.result.exists' | i18n }}: {{ (response.result.exists ? 'keyValueStore.common.yes' : 'keyValueStore.common.no') | i18n }}</p>
+                  }
+                  @if (response.result.deleted !== undefined && response.result.deleted !== null) {
+                    <p>{{ 'keyValueStore.result.deleted' | i18n }}: {{ (response.result.deleted ? 'keyValueStore.common.yes' : 'keyValueStore.common.no') | i18n }}</p>
+                  }
+                  @if (response.result.healthy !== undefined && response.result.healthy !== null) {
+                    <p>{{ 'keyValueStore.result.healthy' | i18n }}: {{ (response.result.healthy ? 'keyValueStore.common.yes' : 'keyValueStore.common.no') | i18n }}</p>
+                  }
+                  @if (response.result.version) {
+                    <p>{{ 'keyValueStore.result.version' | i18n }}: <code>{{ response.result.version }}</code></p>
+                  }
+                  @if (response.result.value !== undefined && response.result.value !== null) {
+                    <pre class="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-900 p-2 font-mono text-[11px]">{{ response.result.value }}</pre>
+                  }
+                </div>
+              }
+            </section>
+
+            <p class="text-[10px] leading-relaxed text-slate-500">{{ 'keyValueStore.capabilitiesNote' | i18n }}</p>
+          </div>
+        } @else if (!isLoading()) {
+          <div class="flex min-h-64 items-center justify-center rounded-lg border border-dashed border-slate-700 p-6 text-center text-xs text-slate-500">
+            {{ 'keyValueStore.selectOrCreate' | i18n }}
+          </div>
+        }
+      </main>
+    </div>
+  </section>
+</div>

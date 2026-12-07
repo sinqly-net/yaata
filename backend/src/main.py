@@ -11,6 +11,7 @@ from uvicorn.config import LOGGING_CONFIG
 
 from config import config
 from models.db import engine
+from services.key_value_store import key_value_store_registry
 
 
 async def check_database_connection():
@@ -33,6 +34,7 @@ async def lifespan(app: FastAPI):
 
         yield
     finally:
+        await key_value_store_registry.close()
         logging.info("Application shutdown")
 
 

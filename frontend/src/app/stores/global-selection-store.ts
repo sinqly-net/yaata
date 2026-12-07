@@ -51,6 +51,29 @@ export const GlobalSelectionStore = signalStore(
       patchState(store, {selectedWorkspace: workspace, selectedCollection});
       return workspace;
     },
+    selectWorkspaceFromRoute(id: UUID) {
+      const current = store.permittedWorkspaces().find(access => access.workspace.id === id);
+      if (current) {
+        const selectedCollection = current.workspace.collections?.find(
+          collection => collection.id === store.selectedCollection?.()?.id,
+        );
+        patchState(store, {selectedWorkspace: current, selectedCollection});
+        return;
+      }
+      store._workspaceService.loadUserPermittedWorkspaces().subscribe(data => {
+        const workspace = data.find(access => access.workspace.id === id);
+        if (!workspace) {
+          store._router.navigate(['/workspace']);
+          return;
+        }
+        patchState(store, {
+          permittedWorkspaces: data,
+          selectedWorkspace: workspace,
+          selectedCollection: workspace.workspace.collections?.[0],
+          isLoading: false,
+        });
+      });
+    },
     selectCollection(uuid: UUID) {
       const collection = store.selectedWorkspace?.()?.workspace.collections?.find(collection => collection.id === uuid)
       if (!collection) return undefined;

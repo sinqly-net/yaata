@@ -198,12 +198,15 @@ class KeyValueStoreRegistry:
 
     def __init__(self):
         self._providers = {"consul", "vault", "openbao"}
+        self._adapter_provider_ids = frozenset({"consul", "vault", "openbao"})
         self._client: Optional[httpx.AsyncClient] = None
         self._client_lock = asyncio.Lock()
         self._instance_limits: Dict[str, asyncio.Semaphore] = {}
 
     def is_supported(self, provider_id: str) -> bool:
-        return provider_id in self._providers
+        return (
+            provider_id in self._providers and provider_id in self._adapter_provider_ids
+        )
 
     def capabilities_for(
         self,
@@ -253,7 +256,7 @@ class KeyValueStoreRegistry:
         token: Optional[str],
         connection_key: Optional[str] = None,
     ) -> KeyValueStoreAdapter:
-        if provider_id not in self._providers:
+        if not self.is_supported(provider_id):
             raise KeyValueStoreError(
                 "unsupported_operation", "This store provider is not supported.", 501
             )
@@ -288,14 +291,18 @@ class KeyValueStoreRegistry:
             return ConsulKeyValueStoreAdapter(
                 settings, token, client=self._client, limiter=limiter
             )
-        from services.vault_key_value_store import VaultKeyValueStoreAdapter
+        if provider_id in {"vault", "openbao"}:
+            from services.vault_key_value_store import VaultKeyValueStoreAdapter
 
-        return VaultKeyValueStoreAdapter(
-            settings,
-            token,
-            provider_id=provider_id,
-            client=self._client,
-            limiter=limiter,
+            return VaultKeyValueStoreAdapter(
+                settings,
+                token,
+                provider_id=provider_id,
+                client=self._client,
+                limiter=limiter,
+            )
+        raise KeyValueStoreError(
+            "unsupported_operation", "This store provider is not supported.", 501
         )
 
     async def close(self) -> None:

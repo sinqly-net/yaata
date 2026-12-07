@@ -55,6 +55,7 @@ describe('KeyValueStoresComponent', () => {
         {id: 'consul', displayName: 'Consul', supported: true},
         {id: 'vault', displayName: 'Vault', supported: true},
         {id: 'openbao', displayName: 'OpenBao', supported: true},
+        {id: 'future-provider', displayName: 'Future Provider', supported: true},
       ])),
       getTemplates: vi.fn(() => of([])),
       getInstances: vi.fn(() => of([storeInstance])),
@@ -98,6 +99,33 @@ describe('KeyValueStoresComponent', () => {
     expect(fixture.componentInstance['instances']()).toEqual([storeInstance]);
   });
 
+  it('only offers providers with an implemented frontend configuration', () => {
+    const component = fixture.componentInstance as any;
+
+    expect(component.supportedProviders().map((provider: any) => provider.id)).toEqual([
+      'consul', 'vault', 'openbao',
+    ]);
+    expect(component.isProviderSupportedInUi({
+      id: 'future-provider', displayName: 'Future Provider', supported: true,
+    })).toBe(false);
+    expect(component.canEditConfiguration({
+      ...storeInstance,
+      providerId: 'future-provider',
+    })).toBe(false);
+  });
+
+  it('does not save a provider without a matching frontend configuration', () => {
+    const component = fixture.componentInstance as any;
+    component.openCreate();
+    component.form.providerId = 'future-provider';
+    component.form.displayName = 'Future store';
+
+    component.saveInstance();
+
+    expect(storeService.createInstance).not.toHaveBeenCalled();
+    expect(component.errorKey()).toBe('keyValueStore.errors.providerUnsupported');
+  });
+
   it('sends an operation with the selected instance and exposes the result', () => {
     const component = fixture.componentInstance as any;
     component.selectedInstance.set(storeInstance);
@@ -115,6 +143,33 @@ describe('KeyValueStoresComponent', () => {
     });
     expect(component.lastResult()?.result.value).toBe('ready');
     expect(component.ifVersion()).toBe('4');
+  });
+
+  it('only sends version, conditional-write, and binary options enabled by capabilities', () => {
+    const component = fixture.componentInstance as any;
+    const limitedInstance = {
+      ...storeInstance,
+      capabilities: {
+        ...storeInstance.capabilities,
+        conditionalWrite: false,
+        versions: false,
+        binaryValues: false,
+      },
+    };
+    component.selectInstance(limitedInstance);
+    component.storeKey.set('health/status');
+    component.readVersion.set('7');
+    component.ifVersion.set('8');
+    component.encoding.set('base64');
+
+    component.execute('get');
+    component.execute('set');
+
+    expect(storeService.execute.mock.calls.map((call: any[]) => call[0].options)).toEqual([
+      {encoding: 'utf8'},
+      {encoding: 'utf8'},
+    ]);
+    expect(component.canConfigureOperation('list')).toBe(false);
   });
 
   it('creates a personal connection with its operation and path configuration', () => {

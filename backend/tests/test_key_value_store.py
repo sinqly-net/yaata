@@ -18,10 +18,13 @@ from schemas.key_value_store import (
     KeyValueOperationRequest,
     KeyValueOperationResult,
     KeyValuePath,
+    KeyValueStoreKind,
+    VaultInstanceSettings,
 )
 from services.consul_key_value_store import ConsulKeyValueStoreAdapter
 from services.key_value_store import (
     KeyValueStoreError,
+    KeyValueStoreRegistry,
     decrypt_credential,
     encrypt_credential,
     key_value_store_registry,
@@ -277,6 +280,125 @@ class ConsulAdapterTests(unittest.IsolatedAsyncioTestCase):
 
 
 class KeyValueRouterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_provider_catalog_is_complete_and_matches_the_adapter_registry(self):
+        providers = await list_store_providers()
+        self.assertEqual(len(providers), 16)
+        self.assertEqual(
+            {item["id"] for item in providers},
+            {
+                "redis",
+                "valkey",
+                "memcached",
+                "etcd",
+                "consul",
+                "dynamodb",
+                "rocksdb",
+                "leveldb",
+                "vault",
+                "openbao",
+                "aws-secrets-manager",
+                "azure-key-vault",
+                "google-secret-manager",
+                "infisical",
+                "doppler",
+                "akeyless",
+            },
+        )
+        self.assertEqual(
+            {item["id"] for item in providers if item["supported"]},
+            {"consul", "vault", "openbao"},
+        )
+
+    async def test_registry_capabilities_match_vault_engine_version(self):
+        registry = KeyValueStoreRegistry()
+        for version, supports_versions in ((1, False), (2, True)):
+            with self.subTest(version=version):
+                capabilities = registry.capabilities_for(
+                    "vault",
+                    KeyValueStoreKind.SECRET,
+                    VaultInstanceSettings(
+                        baseUrl="https://192.0.2.10:8200", kvVersion=version
+                    ),
+                )
+                self.assertEqual(capabilities.versions, supports_versions)
+                self.assertEqual(capabilities.conditional_write, supports_versions)
+                self.assertFalse(capabilities.ttl)
+                self.assertFalse(capabilities.list)
+
+        unknown = registry.capabilities_for("future-provider", KeyValueStoreKind.KV)
+        self.assertFalse(unknown.get)
+        self.assertFalse(unknown.binary_values)
+
+    async def test_registry_does_not_treat_a_new_provider_as_vault(self):
+        registry = KeyValueStoreRegistry()
+        registry._providers.add("future-provider")
+
+        with patch("services.key_value_store.validate_provider_network"):
+            with self.assertRaises(KeyValueStoreError) as error:
+                await registry.create_adapter(
+                    "future-provider", self.settings(), token=None
+                )
+
+        self.assertEqual(error.exception.code, "unsupported_operation")
+
+    async def test_operation_rejects_options_without_provider_capabilities(self):
+        instance_id = uuid4()
+        user = SimpleNamespace(id=uuid4())
+        instance = SimpleNamespace(
+            id=instance_id,
+            owner_id=user.id,
+            workspace_id=uuid4(),
+            provider_id="vault",
+            store_kind="secret",
+            template_id=None,
+            permissions={str(user.id): {"operations": ["get"]}},
+            paths=[],
+            settings=VaultInstanceSettings(
+                baseUrl="https://192.0.2.10:8200", kvVersion=1
+            ).model_dump(mode="json", by_alias=True),
+        )
+        unsupported_options = [
+            KeyValueOperationOptions(version="1"),
+            KeyValueOperationOptions(ifVersion="1"),
+            KeyValueOperationOptions(ttlSeconds=60),
+        ]
+
+        for options in unsupported_options:
+            request = KeyValueOperationRequest(
+                instanceId=instance_id, operation="get", key="app/key", options=options
+            )
+            with self.subTest(options=options.model_dump(exclude_none=True)):
+                with (
+                    patch(
+                        "router.kv._instance_or_404",
+                        new=AsyncMock(return_value=instance),
+                    ),
+                    patch("router.kv.require_workspace_access", new=AsyncMock()),
+                    patch(
+                        "router.kv._connection",
+                        new=AsyncMock(
+                            return_value=(
+                                VaultInstanceSettings(
+                                    baseUrl="https://192.0.2.10:8200", kvVersion=1
+                                ),
+                                "token",
+                            )
+                        ),
+                    ),
+                    patch(
+                        "router.kv.key_value_store_registry.create_adapter",
+                        new=AsyncMock(),
+                    ) as create_adapter,
+                ):
+                    with self.assertRaises(HTTPException) as error:
+                        await execute_store_operation(request, user, SimpleNamespace())
+
+                self.assertEqual(error.exception.status_code, 501)
+                self.assertEqual(
+                    error.exception.detail["code"], "unsupported_capability"
+                )
+                create_adapter.assert_not_awaited()
+
     async def test_all_data_operations_use_the_shared_router_contract(self):
         instance_id = uuid4()
         user = SimpleNamespace(id=uuid4())

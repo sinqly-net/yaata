@@ -8,7 +8,7 @@ from httpx import ASGITransport, AsyncClient
 
 from config import config
 from models import get_db
-from router.kv import router
+from router.kv import list_store_instances, router
 from schemas.key_value_store import (
     ConsulInstanceSettings,
     KeyValueOperation,
@@ -122,6 +122,28 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
                     response.json(),
                     {"detail": "Invalid key-value store request"},
                 )
+
+    async def test_instance_listing_keeps_accessible_instances(self):
+        workspace_id = uuid4()
+        instance = SimpleNamespace(
+            owner_id=self.user.id,
+            permissions={str(self.user.id): {"operations": ["get"]}},
+        )
+        result = Mock()
+        result.scalars.return_value.all.return_value = [instance]
+        self.db.execute = AsyncMock(return_value=result)
+        instance_dto = object()
+
+        with (
+            patch("router.kv.require_workspace_access", new=AsyncMock()),
+            patch(
+                "router.kv._instance_dto", new=AsyncMock(return_value=instance_dto)
+            ) as serialize_instance,
+        ):
+            instances = await list_store_instances(workspace_id, self.user, self.db)
+
+        self.assertEqual(instances, [instance_dto])
+        serialize_instance.assert_awaited_once_with(instance, self.user, self.db)
 
     async def test_create_persists_provider_kind_paths_and_encrypted_credential(self):
         workspace_id = uuid4()

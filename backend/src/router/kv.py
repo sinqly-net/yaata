@@ -140,10 +140,18 @@ async def _require_manage_access(
 
 
 async def _connection(instance: KeyValueStoreInstance, user: User):
+    if not key_value_store_registry.is_supported(instance.provider_id):
+        raise KeyValueStoreError(
+            "unsupported_operation", "This store provider is not supported.", 501
+        )
     template = _template_for_instance(instance, user.id)
     provider_id = instance.provider_id
     if template is not None:
-        settings = template.consul if provider_id == "consul" else template.vault
+        settings = (
+            template.consul
+            if provider_id == "consul"
+            else template.vault if provider_id in {"vault", "openbao"} else None
+        )
         if settings is None:
             raise KeyValueStoreError(
                 "unsupported_operation", "This store provider is not supported.", 501
@@ -235,7 +243,11 @@ async def _instance_dto(
             available = False
     elif template is not None:
         provider_settings = (
-            template.consul if instance.provider_id == "consul" else template.vault
+            template.consul
+            if instance.provider_id == "consul"
+            else (
+                template.vault if instance.provider_id in {"vault", "openbao"} else None
+            )
         )
         if provider_settings is None:
             available = False
@@ -424,7 +436,7 @@ async def list_store_instances(
     instances = result.scalars().all()
     visible = []
     for instance in instances:
-        operations, owner, _, _ = operation_permissions(instance, user.id)
+        operations, owner, _ = operation_permissions(instance, user.id)
         if not owner and not operations:
             continue
         try:
@@ -769,6 +781,33 @@ async def execute_store_operation(
             detail={
                 "code": "unsupported_operation",
                 "message": "This operation is not supported by the configured provider.",
+            },
+        )
+    options = request.options
+    unsupported_options = (
+        options.if_version is not None
+        and (
+            request.operation != KeyValueOperation.SET
+            or not capabilities.conditional_write
+        )
+        or options.ttl_seconds is not None
+        and (request.operation != KeyValueOperation.SET or not capabilities.ttl)
+        or options.version is not None
+        and (request.operation != KeyValueOperation.GET or not capabilities.versions)
+        or options.encoding.value == "base64"
+        and not capabilities.binary_values
+        or any(
+            value is not None
+            for value in (options.prefix, options.cursor, options.limit)
+        )
+        and (request.operation != KeyValueOperation.LIST or not capabilities.list)
+    )
+    if unsupported_options:
+        raise HTTPException(
+            status_code=501,
+            detail={
+                "code": "unsupported_capability",
+                "message": "The requested option is not supported by the configured provider.",
             },
         )
 

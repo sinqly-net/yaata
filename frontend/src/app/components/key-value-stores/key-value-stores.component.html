@@ -68,9 +68,9 @@
             <h3 class="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{{ 'keyValueStore.providerStatus' | i18n }}</h3>
             <ul class="space-y-1">
               @for (provider of providers(); track provider.id) {
-                <li class="flex justify-between gap-2 text-[10px]" [class.text-slate-400]="provider.supported" [class.text-slate-600]="!provider.supported">
+                <li class="flex justify-between gap-2 text-[10px]" [class.text-slate-400]="isProviderSupportedInUi(provider)" [class.text-slate-600]="!isProviderSupportedInUi(provider)">
                   <span>{{ provider.displayName }}</span>
-                  <span>{{ (provider.supported ? 'keyValueStore.status.supported' : 'keyValueStore.status.notSupported') | i18n }}</span>
+                  <span>{{ (isProviderSupportedInUi(provider) ? 'keyValueStore.status.supported' : 'keyValueStore.status.notSupported') | i18n }}</span>
                 </li>
               }
             </ul>
@@ -97,13 +97,13 @@
                 <select name="templateId" [ngModel]="form.templateId" (ngModelChange)="onTemplateChange($event)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500">
                   <option value="">{{ 'keyValueStore.fields.customProvider' | i18n }}</option>
                   @for (template of templates(); track template.id) {
-                    @if (template.supported) {
+                    @if (isTemplateConfigurable(template)) {
                       <option [value]="template.id">{{ template.displayName }}</option>
                     }
                   }
                 </select>
                 @for (template of templates(); track template.id) {
-                  @if (!template.supported) {
+                  @if (!isTemplateConfigurable(template)) {
                     <p class="text-[10px] text-amber-300">{{ 'keyValueStore.templateUnavailable' | i18n: {name: template.displayName} }}</p>
                   }
                 }
@@ -185,7 +185,7 @@
               <div class="flex flex-wrap gap-x-4 gap-y-2">
                 @for (operation of supportedOperations; track operation) {
                   <label class="flex items-center gap-1.5 text-[11px] text-slate-400">
-                    <input type="checkbox" [checked]="form.operations.includes(operation)" (change)="toggleOperation(operation, $event)" class="rounded border-slate-600 bg-slate-800 text-sky-500" />
+                    <input type="checkbox" [checked]="form.operations.includes(operation)" [disabled]="!canConfigureOperation(operation)" (change)="toggleOperation(operation, $event)" class="rounded border-slate-600 bg-slate-800 text-sky-500 disabled:opacity-40" />
                     {{ operationLabelKey(operation) | i18n }}
                   </label>
                 }
@@ -227,7 +227,7 @@
                       <div class="flex flex-wrap gap-x-3 gap-y-1">
                         @for (operation of supportedOperations; track operation) {
                           <label class="flex items-center gap-1 text-[10px] text-slate-500">
-                            <input type="checkbox" [checked]="grantHas(memberUser.id, operation)" (change)="toggleGrant(memberUser.id, operation, $event)" class="rounded border-slate-600 bg-slate-800 text-sky-500" />
+                            <input type="checkbox" [checked]="grantHas(memberUser.id, operation)" [disabled]="!canConfigureOperation(operation)" (change)="toggleGrant(memberUser.id, operation, $event)" class="rounded border-slate-600 bg-slate-800 text-sky-500 disabled:opacity-40" />
                             {{ operationLabelKey(operation) | i18n }}
                           </label>
                         }
@@ -258,8 +258,8 @@
                 <p class="mt-1 text-[11px] text-slate-500">{{ instance.providerId }} · {{ ('keyValueStore.kind.' + instance.storeKind) | i18n }}</p>
               </div>
               <div class="flex gap-2">
-                <button type="button" (click)="testConnection()" [disabled]="isExecuting() || !instance.available" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-[11px] text-slate-300 hover:bg-slate-700 disabled:opacity-50">{{ 'keyValueStore.testConnection' | i18n }}</button>
-                @if (instance.canManage) {
+                <button type="button" (click)="testConnection()" [disabled]="isExecuting() || !canExecute('health')" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-[11px] text-slate-300 hover:bg-slate-700 disabled:opacity-50">{{ 'keyValueStore.testConnection' | i18n }}</button>
+                @if (canEditConfiguration(instance)) {
                   <button type="button" (click)="openEdit(instance)" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-[11px] text-slate-300 hover:bg-slate-700">{{ 'keyValueStore.edit' | i18n }}</button>
                 }
                 @if (instance.isOwner) {
@@ -298,18 +298,20 @@
                 </label>
                 <label class="block space-y-1">
                   <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.encoding' | i18n }}</span>
-                  <select [ngModel]="encoding()" (ngModelChange)="encoding.set($event)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+                  <select [ngModel]="encoding()" (ngModelChange)="encoding.set($event)" [disabled]="!instance.available" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white disabled:opacity-50">
                     <option value="utf8">UTF-8</option>
-                    <option value="base64">Base64</option>
+                    <option value="base64" [disabled]="!instance.capabilities.binaryValues">Base64</option>
                   </select>
                 </label>
+              @if (instance.capabilities.conditionalWrite) {
                 <label class="block space-y-1">
                   <span class="text-xs text-slate-300">{{ (instance.providerId === 'consul' ? 'keyValueStore.fields.ifVersion' : 'keyValueStore.fields.vaultIfVersion') | i18n }}</span>
                   <input [ngModel]="ifVersion()" (ngModelChange)="ifVersion.set($event)" inputmode="numeric" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
                 </label>
-                @if (instance.vault?.kvVersion === 2) {
-                  <label class="block space-y-1">
-                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.readVersion' | i18n }}</span>
+              }
+              @if (instance.capabilities.versions) {
+                <label class="block space-y-1">
+                  <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.readVersion' | i18n }}</span>
                     <input [ngModel]="readVersion()" (ngModelChange)="readVersion.set($event)" inputmode="numeric" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
                   </label>
                 }

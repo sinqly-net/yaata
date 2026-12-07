@@ -7,6 +7,7 @@ import {WorkspaceService} from 'services/workspace';
 import {Auth} from 'services/auth';
 import {WorkspaceMember} from 'types/WorkspaceAccess';
 import {
+  ConfiguredKeyValueProviderId,
   ConsulStoreSettings,
   KeyValueEncoding,
   KeyValueOperation,
@@ -42,6 +43,7 @@ interface StoreForm {
 }
 
 const supportedOperations: KeyValueOperation[] = ['get', 'set', 'delete', 'exists', 'health'];
+const configuredProviderIds = new Set<ConfiguredKeyValueProviderId>(['consul', 'vault', 'openbao']);
 
 @Component({
   selector: 'app-key-value-stores',
@@ -155,6 +157,10 @@ export class KeyValueStoresComponent {
     this.selectedInstance.set(null);
     this.selectedPathId.set(null);
     this.form = this.emptyForm();
+    const firstProvider = this.supportedProviders()[0];
+    if (firstProvider && !this.supportedProviders().some(provider => provider.id === this.form.providerId)) {
+      this.onProviderChange(firstProvider.id);
+    }
     this.isFormOpen.set(true);
     this.errorKey.set(null);
   }
@@ -177,7 +183,7 @@ export class KeyValueStoresComponent {
       timeoutSeconds: instance.consul?.timeoutSeconds ?? instance.vault?.timeoutSeconds ?? 3,
       mount: instance.vault?.mount ?? 'secret',
       kvVersion: instance.vault?.kvVersion ?? 2,
-      operations: [...instance.operations],
+      operations: instance.operations.filter(operation => instance.capabilities[operation]),
       paths: instance.paths.map(path => ({...path})),
       grants: this.grantsForForm(instance),
     };
@@ -189,7 +195,8 @@ export class KeyValueStoresComponent {
     return this.members().flatMap(member => {
       const userId = member.user?.id;
       if (!userId || userId === this.auth.currentUser?.id) return [];
-      const operations = instance.grants?.[userId] ?? [];
+      const operations = (instance.grants?.[userId] ?? [])
+        .filter(operation => instance.capabilities[operation]);
       return operations.length ? [{userId, operations: [...operations]}] : [];
     });
   }
@@ -201,9 +208,14 @@ export class KeyValueStoresComponent {
   }
 
   protected onTemplateChange(templateId: string) {
-    this.form.templateId = templateId;
     const template = this.templates().find(item => item.id === templateId);
-    if (!template || !template.supported) return;
+    if (templateId && (!template || !this.isTemplateConfigurable(template))) {
+      this.errorKey.set('keyValueStore.errors.providerUnsupported');
+      return;
+    }
+    this.form.templateId = templateId;
+    this.errorKey.set(null);
+    if (!template) return;
     this.form.providerId = template.providerId;
     this.form.storeKind = template.storeKind;
     this.form.operations = [...template.operations];
@@ -217,11 +229,17 @@ export class KeyValueStoresComponent {
   }
 
   protected onProviderChange(providerId: string) {
+    if (!this.isConfiguredProvider(providerId) || !this.supportedProviders().some(provider => provider.id === providerId)) {
+      this.errorKey.set('keyValueStore.errors.providerUnsupported');
+      return;
+    }
     this.form.providerId = providerId;
-    this.onStoreKindChange(['vault', 'openbao', 'aws-secrets-manager', 'azure-key-vault', 'google-secret-manager', 'infisical', 'doppler', 'akeyless'].includes(providerId) ? 'secret' : 'kv');
+    this.errorKey.set(null);
+    this.onStoreKindChange(providerId === 'consul' ? 'kv' : 'secret');
   }
 
   protected toggleOperation(operation: KeyValueOperation, event: Event) {
+    if (!this.canConfigureOperation(operation)) return;
     const checked = (event.target as HTMLInputElement).checked;
     this.form.operations = checked
       ? [...new Set([...this.form.operations, operation])]
@@ -229,6 +247,7 @@ export class KeyValueStoresComponent {
   }
 
   protected toggleGrant(userId: UUID, operation: KeyValueOperation, event: Event) {
+    if (!this.canConfigureOperation(operation)) return;
     const checked = (event.target as HTMLInputElement).checked;
     const current = this.form.grants.find(grant => grant.userId === userId)?.operations ?? [];
     const operations = checked
@@ -262,9 +281,21 @@ export class KeyValueStoresComponent {
     const workspaceId = this.workspaceId();
     const template = this.selectedTemplate();
     if (!workspaceId || !this.form.displayName.trim() || this.isSaving()) return;
-    if (template && !template.supported) return;
+    if (template && !this.isTemplateConfigurable(template)) {
+      this.errorKey.set('keyValueStore.errors.providerUnsupported');
+      return;
+    }
+    if (!template && !this.isConfiguredProvider(this.form.providerId)) {
+      this.errorKey.set('keyValueStore.errors.providerUnsupported');
+      return;
+    }
     if (!template && !this.form.baseUrl.trim()) {
       this.errorKey.set('keyValueStore.errors.endpointRequired');
+      return;
+    }
+    const providerSettings = template ? null : this.providerSettings();
+    if (!template && !providerSettings) {
+      this.errorKey.set('keyValueStore.errors.providerUnsupported');
       return;
     }
     const pathNames = this.form.paths.map(path => path.name.trim().toLocaleLowerCase());
@@ -286,8 +317,8 @@ export class KeyValueStoresComponent {
       ...(this.editingInstanceId ? {} : {workspaceId, providerId: template?.providerId ?? this.form.providerId, storeKind: template?.storeKind ?? this.form.storeKind}),
       displayName: this.form.displayName.trim(),
       ...(this.editingInstanceId
-        ? (template ? {} : this.providerSettings())
-        : (template ? {templateId: template.id} : this.providerSettings())),
+        ? (template ? {} : providerSettings!)
+        : (template ? {templateId: template.id} : providerSettings!)),
       ...(this.form.credential ? {credential: this.form.credential} : {}),
       ...(this.editingInstanceId
         ? {replaceCredential: !!this.form.credential, clearCredential: this.form.clearCredential}
@@ -343,15 +374,18 @@ export class KeyValueStoresComponent {
     };
   }
 
-  private providerSettings(): {consul: ConsulStoreSettings} | {vault: VaultStoreSettings} {
-    return this.form.providerId === 'consul'
-      ? {consul: this.consulSettings()}
-      : {vault: this.vaultSettings()};
+  private providerSettings(): {consul: ConsulStoreSettings} | {vault: VaultStoreSettings} | null {
+    if (this.form.providerId === 'consul') return {consul: this.consulSettings()};
+    if (this.form.providerId === 'vault' || this.form.providerId === 'openbao') {
+      return {vault: this.vaultSettings()};
+    }
+    return null;
   }
 
   protected selectInstance(instance: KeyValueStoreInstance) {
     this.selectedInstance.set(instance);
     this.selectedPathId.set(instance.selectedPathId);
+    if (!instance.capabilities.binaryValues) this.encoding.set('utf8');
     this.lastResult.set(null);
     this.readVersion.set('');
     this.ifVersion.set('');
@@ -379,7 +413,7 @@ export class KeyValueStoresComponent {
 
   protected testConnection() {
     const instance = this.selectedInstance();
-    if (!instance || this.isExecuting()) return;
+    if (!instance || this.isExecuting() || !this.canExecute('health')) return;
     this.isExecuting.set(true);
     this.connectionStatusKey.set(null);
     this.storeService.testConnection(instance.id).subscribe({
@@ -396,7 +430,7 @@ export class KeyValueStoresComponent {
 
   protected execute(operation: KeyValueOperation) {
     const instance = this.selectedInstance();
-    if (!instance || this.isExecuting() || !instance.operations.includes(operation)) return;
+    if (!instance || this.isExecuting() || !this.canExecute(operation)) return;
     if (operation !== 'health' && instance.paths.length && !this.selectedPathId()) {
       this.operationErrorKey.set('keyValueStore.errors.pathRequired');
       return;
@@ -415,9 +449,13 @@ export class KeyValueStoresComponent {
       key: ['get', 'set', 'delete', 'exists'].includes(operation) ? this.storeKey().trim() : null,
       value: operation === 'set' ? this.storeValue() : null,
       options: {
-        encoding: this.encoding(),
-        ...(operation === 'get' && this.readVersion().trim() ? {version: this.readVersion().trim()} : {}),
-        ...(operation === 'set' && this.ifVersion().trim() ? {ifVersion: this.ifVersion().trim()} : {}),
+        encoding: instance.capabilities.binaryValues ? this.encoding() : 'utf8',
+        ...(operation === 'get' && instance.capabilities.versions && this.readVersion().trim()
+          ? {version: this.readVersion().trim()}
+          : {}),
+        ...(operation === 'set' && instance.capabilities.conditionalWrite && this.ifVersion().trim()
+          ? {ifVersion: this.ifVersion().trim()}
+          : {}),
       },
     }).subscribe({
       next: result => {
@@ -474,11 +512,35 @@ export class KeyValueStoresComponent {
   }
 
   protected hasSupportedProvider(): boolean {
-    return this.providers().some(provider => provider.supported);
+    return this.supportedProviders().length > 0;
   }
 
   protected supportedProviders(): KeyValueProvider[] {
-    return this.providers().filter(provider => provider.supported);
+    return this.providers().filter(provider => this.isProviderSupportedInUi(provider));
+  }
+
+  protected isProviderSupportedInUi(provider: KeyValueProvider): boolean {
+    return provider.supported && this.isConfiguredProvider(provider.id);
+  }
+
+  protected canEditConfiguration(instance: KeyValueStoreInstance): boolean {
+    return instance.canManage && instance.supported && this.isConfiguredProvider(instance.providerId);
+  }
+
+  private isConfiguredProvider(providerId: string): providerId is ConfiguredKeyValueProviderId {
+    return configuredProviderIds.has(providerId as ConfiguredKeyValueProviderId);
+  }
+
+  protected isTemplateConfigurable(template: KeyValueStoreTemplate): boolean {
+    return template.supported && this.isConfiguredProvider(template.providerId);
+  }
+
+  protected canConfigureOperation(operation: KeyValueOperation): boolean {
+    const instance = this.selectedInstance();
+    if (instance) return instance.capabilities[operation];
+    const template = this.selectedTemplate();
+    if (template) return this.isTemplateConfigurable(template) && template.operations.includes(operation);
+    return this.isConfiguredProvider(this.form.providerId) && supportedOperations.includes(operation);
   }
 
   protected operationLabelKey(operation: KeyValueOperation): string {

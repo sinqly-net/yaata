@@ -3,6 +3,7 @@ import {UUID} from 'types/UUID';
 export type KeyValueStoreKind = 'kv' | 'secret';
 export type KeyValueOperation = 'get' | 'set' | 'delete' | 'exists' | 'list' | 'health';
 export type KeyValueEncoding = 'utf8' | 'base64';
+export type ConfiguredKeyValueProviderId = 'consul' | 'vault' | 'openbao';
 
 export interface KeyValueProvider {
   id: string;

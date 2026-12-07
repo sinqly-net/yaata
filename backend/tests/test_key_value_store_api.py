@@ -1,0 +1,287 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+from uuid import uuid4
+
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+
+from config import config
+from models import get_db
+from router.kv import router
+from schemas.key_value_store import (
+    ConsulInstanceSettings,
+    KeyValueOperation,
+    KeyValuePath,
+    KeyValueStoreCapabilities,
+    KeyValueStoreInstanceDTO,
+    KeyValueStoreKind,
+    VaultInstanceSettings,
+)
+from services.key_value_store import decrypt_credential
+from utils.current_user import get_current_user
+
+
+class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.user = SimpleNamespace(id=uuid4())
+        self.db = AsyncMock()
+        self.db.add = Mock()
+        selection_result = Mock()
+        selection_result.scalars.return_value.all.return_value = []
+        selection_result.scalar_one_or_none.return_value = None
+        self.db.execute = AsyncMock(return_value=selection_result)
+        self.app = FastAPI()
+        self.app.include_router(router)
+        self.app.dependency_overrides[get_current_user] = lambda: self.user
+        self.app.dependency_overrides[get_db] = lambda: self.db
+        self.client = AsyncClient(
+            transport=ASGITransport(app=self.app), base_url="http://test"
+        )
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+
+    def _instance_dto(self, instance, has_credential=True):
+        settings = ConsulInstanceSettings(baseUrl="https://192.0.2.10:8501")
+        return KeyValueStoreInstanceDTO(
+            id=instance.id,
+            providerId=instance.provider_id,
+            displayName=instance.display_name,
+            storeKind=KeyValueStoreKind(instance.store_kind),
+            workspaceId=instance.workspace_id,
+            templateId=instance.template_id,
+            consul=settings if instance.provider_id == "consul" else None,
+            vault=(
+                VaultInstanceSettings(baseUrl="https://192.0.2.10:8200")
+                if instance.provider_id in {"vault", "openbao"}
+                else None
+            ),
+            paths=[KeyValuePath.model_validate(path) for path in instance.paths],
+            selectedPathId=None,
+            operations=[KeyValueOperation.GET],
+            grants={},
+            capabilities=KeyValueStoreCapabilities(
+                storeKind=KeyValueStoreKind(instance.store_kind), get=True
+            ),
+            hasCredential=has_credential,
+            isOwner=True,
+            canManage=True,
+            supported=True,
+            available=True,
+        )
+
+    async def test_validation_errors_redact_inputs_for_create_update_and_operations(
+        self,
+    ):
+        instance_id = uuid4()
+        cases = [
+            (
+                "POST",
+                "/kv/instances",
+                {
+                    "workspaceId": "not-a-uuid",
+                    "displayName": "safe",
+                    "credential": "create-secret-value",
+                },
+                ("create-secret-value", "not-a-uuid"),
+            ),
+            (
+                "PUT",
+                f"/kv/instances/{instance_id}",
+                {
+                    "displayName": "",
+                    "operations": ["get"],
+                    "paths": [],
+                    "consul": {
+                        "baseUrl": "https://user:update-secret-value@192.0.2.10"
+                    },
+                },
+                ("update-secret-value", "https://user:"),
+            ),
+            (
+                "POST",
+                "/kv/operations",
+                {
+                    "instanceId": str(instance_id),
+                    "operation": "get",
+                    "key": "../operation-secret-key",
+                    "value": "operation-secret-value",
+                },
+                ("operation-secret-key", "operation-secret-value"),
+            ),
+        ]
+
+        for method, path, body, sensitive_values in cases:
+            with self.subTest(path=path):
+                response = await self.client.request(method, path, json=body)
+                self.assertEqual(response.status_code, 422)
+                for sensitive_value in sensitive_values:
+                    self.assertNotIn(sensitive_value, response.text)
+                self.assertEqual(
+                    response.json(),
+                    {"detail": "Invalid key-value store request"},
+                )
+
+    async def test_create_persists_provider_kind_paths_and_encrypted_credential(self):
+        workspace_id = uuid4()
+        path_id = uuid4()
+        credential = "create-secret-value"
+
+        with (
+            patch.object(
+                config, "key_value_store_encryption_key", "test-key-for-encryption"
+            ),
+            patch("router.kv.require_workspace_access", new=AsyncMock()),
+            patch("router.kv.validate_provider_network"),
+            patch("router.kv._validate_grants", new=AsyncMock(return_value={})),
+        ):
+            response = await self.client.post(
+                "/kv/instances",
+                json={
+                    "workspaceId": str(workspace_id),
+                    "providerId": "consul",
+                    "displayName": "Services",
+                    "storeKind": "kv",
+                    "consul": {"baseUrl": "https://192.0.2.10:8501"},
+                    "credential": credential,
+                    "operations": ["get", "set"],
+                    "paths": [
+                        {
+                            "id": str(path_id),
+                            "name": "production",
+                            "basePath": "team/services",
+                        }
+                    ],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        stored = self.db.add.call_args.args[0]
+        self.assertEqual(stored.provider_id, "consul")
+        self.assertEqual(stored.store_kind, "kv")
+        self.assertEqual(stored.settings["baseUrl"], "https://192.0.2.10:8501")
+        self.assertEqual(stored.paths[0]["id"], str(path_id))
+        self.assertEqual(
+            stored.permissions[str(self.user.id)]["operations"], ["get", "set"]
+        )
+        self.assertNotEqual(stored.encrypted_credential, credential)
+        with patch.object(
+            config, "key_value_store_encryption_key", "test-key-for-encryption"
+        ):
+            self.assertEqual(
+                decrypt_credential(stored.encrypted_credential), credential
+            )
+        self.assertTrue(response.json()["hasCredential"])
+        self.assertEqual(response.json()["storeKind"], "kv")
+        self.assertTrue(response.json()["capabilities"]["get"])
+        self.assertNotIn("credential", response.json())
+        self.assertNotIn(credential, response.text)
+
+    async def test_update_rejects_settings_for_a_different_provider_without_mutation(
+        self,
+    ):
+        instance_id = uuid4()
+        for provider_id, store_kind, settings, foreign_field, foreign_settings in (
+            (
+                "consul",
+                "kv",
+                {"baseUrl": "https://192.0.2.10:8501"},
+                "vault",
+                {"baseUrl": "https://192.0.2.11:8200"},
+            ),
+            (
+                "vault",
+                "secret",
+                {"baseUrl": "https://192.0.2.10:8200"},
+                "consul",
+                {"baseUrl": "https://192.0.2.11:8501"},
+            ),
+        ):
+            with self.subTest(provider=provider_id):
+                instance = SimpleNamespace(
+                    id=instance_id,
+                    owner_id=self.user.id,
+                    workspace_id=uuid4(),
+                    provider_id=provider_id,
+                    store_kind=store_kind,
+                    template_id=None,
+                    permissions={},
+                    paths=[],
+                    settings=settings,
+                    encrypted_credential="existing-encrypted-credential",
+                    display_name="Existing",
+                )
+
+                with (
+                    patch(
+                        "router.kv._instance_or_404",
+                        new=AsyncMock(return_value=instance),
+                    ),
+                    patch("router.kv._require_manage_access", new=AsyncMock()),
+                    patch("router.kv._template_for_instance", return_value=None),
+                    patch("router.kv._validate_grants", new=AsyncMock(return_value={})),
+                ):
+                    response = await self.client.put(
+                        f"/kv/instances/{instance_id}",
+                        json={
+                            "displayName": "Must not be applied",
+                            "operations": ["get"],
+                            "paths": [],
+                            foreign_field: foreign_settings,
+                        },
+                    )
+
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(instance.display_name, "Existing")
+                self.assertEqual(instance.settings, settings)
+                self.db.commit.assert_not_awaited()
+
+    async def test_empty_credential_update_preserves_encrypted_credential(self):
+        instance_id = uuid4()
+        encrypted_credential = "existing-encrypted-credential"
+        instance = SimpleNamespace(
+            id=instance_id,
+            owner_id=self.user.id,
+            workspace_id=uuid4(),
+            provider_id="consul",
+            store_kind="kv",
+            template_id=None,
+            permissions={},
+            paths=[],
+            settings={"baseUrl": "https://192.0.2.10:8501"},
+            encrypted_credential=encrypted_credential,
+            display_name="Existing",
+        )
+        self.db.execute.return_value.scalars.return_value.all.return_value = []
+
+        with (
+            patch("router.kv._instance_or_404", new=AsyncMock(return_value=instance)),
+            patch("router.kv._require_manage_access", new=AsyncMock()),
+            patch("router.kv._template_for_instance", return_value=None),
+            patch("router.kv._validate_grants", new=AsyncMock(return_value={})),
+            patch(
+                "router.kv._instance_dto",
+                new=AsyncMock(return_value=self._instance_dto(instance)),
+            ),
+            patch("router.kv.encrypt_credential", side_effect=AssertionError),
+        ):
+            response = await self.client.put(
+                f"/kv/instances/{instance_id}",
+                json={
+                    "displayName": "Updated",
+                    "credential": "",
+                    "operations": ["get"],
+                    "paths": [],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(instance.encrypted_credential, encrypted_credential)
+        self.assertEqual(instance.display_name, "Updated")
+        self.assertTrue(response.json()["hasCredential"])
+        self.assertNotIn("credential", response.json())
+
+
+if __name__ == "__main__":
+    unittest.main()

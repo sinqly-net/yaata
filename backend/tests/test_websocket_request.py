@@ -125,12 +125,16 @@ class TestWebSocketRequestService(unittest.IsolatedAsyncioTestCase):
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 80)),
         ]
         with patch("services.websocket_request_service.asyncio.get_running_loop", return_value=private_loop):
-            with self.assertRaisesRegex(ValueError, "Private und lokale"):
+            with self.assertRaisesRegex(ValueError, "Private and local"):
                 await resolve_websocket_target("ws://internal.example.test/socket", [])
             self.assertEqual(
                 await resolve_websocket_target("ws://localhost/socket", ["localhost"]),
                 ("ws://localhost/socket", ["127.0.0.1"], 80),
             )
+
+    async def test_target_resolution_uses_english_validation_errors(self):
+        with self.assertRaisesRegex(ValueError, "Please enter a valid ws:// or wss:// URL"):
+            await resolve_websocket_target("https://socket.example.test", [])
 
     async def test_relay_sends_text_receives_echo_and_closes_upstream(self):
         client = _FakeClient()

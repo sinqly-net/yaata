@@ -123,7 +123,7 @@ async def request_websocket(
             except Exception:
                 continue
         if not upstream:
-            await websocket.send_json({"type": "error", "message": "Die Verbindung zum Zielserver konnte nicht hergestellt werden."})
+            await websocket.send_json({"type": "error", "message": "Connection to the target server could not be established."})
             await websocket.close(code=1011)
             return
 

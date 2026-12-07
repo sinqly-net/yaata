@@ -113,6 +113,8 @@ describe('WebSocketRequestClientService', () => {
     const socket = FakeWebSocket.instances[0];
     socket.receive({type: 'error', message: 'Servermeldung'});
     expect(service.errorMessage()).toBe('Servermeldung');
+    socket.receive({type: 'error', message: 'Connection to the target server could not be established.'});
+    expect(service.errorMessage()).toBe('The connection to the target server could not be established.');
     socket.receive({type: 'closed', code: 4001});
     expect(service.errorMessage()).toBe('The target server closed the connection (4001).');
     socket.receive({type: 'closed', code: 4002, reason: 'Grund vom Server'});

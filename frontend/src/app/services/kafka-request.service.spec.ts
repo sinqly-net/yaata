@@ -64,6 +64,8 @@ describe('KafkaRequestService', () => {
     try {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(null, {status: 503})).mockResolvedValueOnce(
         new Response('{"type":"error","message":"Fehler vom Server"}\n', {status: 200}),
+      ).mockResolvedValueOnce(
+        new Response('{"type":"error","message":"The Kafka consumer limit has been reached"}\n', {status: 200}),
       ));
       const errors: Error[] = [];
       service.consume('request-1', null).subscribe({error: error => errors.push(error)});
@@ -72,6 +74,10 @@ describe('KafkaRequestService', () => {
       const frames: KafkaConsumeFrame[] = [];
       await new Promise<void>((resolve, reject) => service.consume('request-1', null).subscribe({next: frame => frames.push(frame), error: reject, complete: resolve}));
       expect(frames).toEqual([{type: 'error', message: 'Fehler vom Server'}]);
+
+      const translatedFrames: KafkaConsumeFrame[] = [];
+      await new Promise<void>((resolve, reject) => service.consume('request-1', null).subscribe({next: frame => translatedFrames.push(frame), error: reject, complete: resolve}));
+      expect(translatedFrames).toEqual([{type: 'error', message: 'The active Kafka consumer limit has been reached.'}]);
     } finally {
       language.setLanguage('de');
     }

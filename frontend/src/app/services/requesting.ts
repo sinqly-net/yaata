@@ -8,6 +8,7 @@ import {UUID} from 'types/UUID';
 import {EnvironmentSelectionService} from 'services/environment-selection.service';
 import {readCookie} from 'interceptor/auth.interceptor';
 import {injectServiceTranslations} from 'services/service-translations';
+import {readBackendErrorMessage, translateBackendErrorText} from 'utils/backend-error-translations';
 
 export type ExecutionFrame =
   | {type: 'start'; status_code: number; headers: Record<string, string>}
@@ -68,7 +69,8 @@ export class Requesting {
           });
           if (!response.ok) {
             if (response.status === 401) window.location.href = `${this.backendUrl}/auth/login`;
-            throw new Error(this.translate.instant('service.errors.requestFailed', {status: response.status}));
+            const fallback = this.translate.instant('service.errors.requestFailed', {status: response.status});
+            throw new Error(await readBackendErrorMessage(response, fallback, this.translate));
           }
           if (!response.body) throw new Error(this.translate.instant('service.errors.streamUnreadable'));
           reader = response.body.getReader();
@@ -95,7 +97,9 @@ export class Requesting {
               } else {
                 throw new Error(this.translate.instant('service.errors.streamInvalid'));
               }
-              subscriber.next(frame);
+              subscriber.next(frame.type === 'error'
+                ? {...frame, message: translateBackendErrorText(frame.message, this.translate)}
+                : frame);
               if (subscriber.closed) return;
             }
             if (done && !finished) throw new Error(this.translate.instant('service.errors.streamIncomplete'));

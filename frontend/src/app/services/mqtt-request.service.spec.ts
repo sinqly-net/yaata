@@ -85,4 +85,23 @@ describe('MqttRequestService', () => {
       language.setLanguage('de');
     }
   });
+
+  it('translates known backend error frames while preserving unknown messages', async () => {
+    const frames: MqttSubscribeFrame[] = [];
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(new Response('{"type":"error","message":"MQTT subscription failed"}\n', {status: 200}))
+      .mockResolvedValueOnce(new Response('{"type":"error","message":"Third-party broker error"}\n', {status: 200})));
+
+    await new Promise<void>((resolve, reject) => service.subscribe('request-id', null).subscribe({
+      next: frame => frames.push(frame), error: reject, complete: resolve,
+    }));
+    await new Promise<void>((resolve, reject) => service.subscribe('request-id', null).subscribe({
+      next: frame => frames.push(frame), error: reject, complete: resolve,
+    }));
+
+    expect(frames).toEqual([
+      {type: 'error', message: 'Das MQTT-Abonnement ist fehlgeschlagen.'},
+      {type: 'error', message: 'Third-party broker error'},
+    ]);
+  });
 });

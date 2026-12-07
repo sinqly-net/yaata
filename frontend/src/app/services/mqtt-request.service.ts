@@ -5,6 +5,7 @@ import {environment} from 'root/environments/environment';
 import {UUID} from 'types/UUID';
 import {readCookie} from 'interceptor/auth.interceptor';
 import {injectServiceTranslations} from 'services/service-translations';
+import {readBackendErrorMessage, translateBackendErrorText} from 'utils/backend-error-translations';
 
 export interface MqttPublishResult {
   topic: string;
@@ -47,7 +48,8 @@ export class MqttRequestService {
           });
           if (!response.ok) {
             if (response.status === 401) window.location.href = `${this.backendUrl}/auth/login`;
-            throw new Error(this.translate.instant('service.errors.mqttFailed', {status: response.status}));
+            const fallback = this.translate.instant('service.errors.mqttFailed', {status: response.status});
+            throw new Error(await readBackendErrorMessage(response, fallback, this.translate));
           }
           if (!response.body) throw new Error(this.translate.instant('service.errors.mqttStreamUnreadable'));
 
@@ -80,7 +82,9 @@ export class MqttRequestService {
               } else {
                 throw new Error(this.translate.instant('service.errors.mqttStreamInvalid'));
               }
-              subscriber.next(frame);
+              subscriber.next(frame.type === 'error'
+                ? {...frame, message: translateBackendErrorText(frame.message, this.translate)}
+                : frame);
               if (subscriber.closed) return;
             }
             if (buffer.length > 2 * 1024 * 1024) throw new Error(this.translate.instant('service.errors.mqttMessageTooLarge'));

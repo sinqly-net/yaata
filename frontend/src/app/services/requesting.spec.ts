@@ -82,6 +82,41 @@ describe('Requesting streaming transport', () => {
     expect(errors[1].message).toBe('Anfrage fehlgeschlagen (HTTP 503).');
   });
 
+  it('uses a translated backend detail for streaming HTTP failures when available', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({detail: 'Request not found'}), {status: 404}));
+    const errors: Error[] = [];
+    service.executeStreaming(request).subscribe({error: error => errors.push(error)});
+    await vi.waitFor(() => expect(errors).toHaveLength(1));
+    expect(errors[0].message).toBe('Die Anfrage wurde nicht gefunden.');
+  });
+
+  it('translates known backend errors in streaming frames and preserves unknown messages', async () => {
+    const controllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controllers.push(controller); },
+    }), {status: 200})));
+
+    const frames: ExecutionFrame[] = [];
+    const subscription = service.executeStreaming(request).subscribe({next: frame => frames.push(frame)});
+    controllers[0].enqueue(new TextEncoder().encode(
+      '{"type":"start","status_code":200,"headers":{}}\n'
+      + '{"type":"error","message":"Not authorized to execute this request"}\n',
+    ));
+    await vi.waitFor(() => expect(frames).toHaveLength(2));
+    expect(frames[1]).toEqual({type: 'error', message: 'Du bist nicht berechtigt, diese Anfrage auszuführen.'});
+    subscription.unsubscribe();
+
+    const unknownFrames: ExecutionFrame[] = [];
+    const unknownSubscription = service.executeStreaming(request).subscribe({next: frame => unknownFrames.push(frame)});
+    controllers[1].enqueue(new TextEncoder().encode(
+      '{"type":"start","status_code":200,"headers":{}}\n'
+      + '{"type":"error","message":"A third-party service failed"}\n',
+    ));
+    await vi.waitFor(() => expect(unknownFrames).toHaveLength(2));
+    expect(unknownFrames[1]).toEqual({type: 'error', message: 'A third-party service failed'});
+    unknownSubscription.unsubscribe();
+  });
+
   it('uses identical keys and interpolation parameters in both catalogs', () => {
     const de: Record<string, string> = translations.de.service.errors;
     const en: Record<string, string> = translations.en.service.errors;

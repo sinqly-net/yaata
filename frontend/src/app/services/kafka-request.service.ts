@@ -5,6 +5,7 @@ import {environment} from 'root/environments/environment';
 import {UUID} from 'types/UUID';
 import {readCookie} from 'interceptor/auth.interceptor';
 import {injectServiceTranslations} from 'services/service-translations';
+import {readBackendErrorMessage, translateBackendErrorText} from 'utils/backend-error-translations';
 
 export interface KafkaPublishResult {
   topic: string;
@@ -48,7 +49,8 @@ export class KafkaRequestService {
           });
           if (!response.ok) {
             if (response.status === 401) window.location.href = `${this.backendUrl}/auth/login`;
-            throw new Error(this.translate.instant('service.errors.kafkaFailed', {status: response.status}));
+            const fallback = this.translate.instant('service.errors.kafkaFailed', {status: response.status});
+            throw new Error(await readBackendErrorMessage(response, fallback, this.translate));
           }
           if (!response.body) throw new Error(this.translate.instant('service.errors.kafkaStreamUnreadable'));
 
@@ -80,7 +82,9 @@ export class KafkaRequestService {
               } else {
                 throw new Error(this.translate.instant('service.errors.kafkaStreamInvalid'));
               }
-              subscriber.next(frame);
+              subscriber.next(frame.type === 'error'
+                ? {...frame, message: translateBackendErrorText(frame.message, this.translate)}
+                : frame);
               if (subscriber.closed) return;
             }
             if (done && !ended) throw new Error(this.translate.instant('service.errors.kafkaStreamEnded'));

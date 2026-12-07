@@ -103,14 +103,14 @@ async def resolve_websocket_target(url: str, allowed_hosts: Iterable[str]) -> tu
         parsed = urlsplit(url)
         port = parsed.port if parsed.port is not None else (443 if parsed.scheme.lower() == "wss" else 80)
     except ValueError as error:
-        raise ValueError("Die WebSocket-URL ist ungültig.") from error
+        raise ValueError("Invalid WebSocket URL.") from error
 
     if parsed.scheme.lower() not in {"ws", "wss"} or not parsed.hostname:
-        raise ValueError("Bitte gib eine gültige ws://- oder wss://-URL ein.")
+        raise ValueError("Please enter a valid ws:// or wss:// URL.")
     if port < 1 or port > 65535:
-        raise ValueError("Der WebSocket-Port ist ungültig.")
+        raise ValueError("Invalid WebSocket port.")
     if parsed.username or parsed.password or parsed.fragment:
-        raise ValueError("Anmeldedaten und Fragmente sind in der WebSocket-URL nicht erlaubt.")
+        raise ValueError("Credentials and fragments are not allowed in WebSocket URLs.")
 
     hostname = parsed.hostname.rstrip(".").lower()
     host_allowlist = {host.rstrip(".").lower() for host in allowed_hosts}
@@ -123,15 +123,15 @@ async def resolve_websocket_target(url: str, allowed_hosts: Iterable[str]) -> tu
             type=socket.SOCK_STREAM,
         )
     except OSError as error:
-        raise ValueError("Der Zielserver konnte nicht aufgelöst werden.") from error
+        raise ValueError("Target server could not be resolved.") from error
     if not addresses:
-        raise ValueError("Der Zielserver konnte nicht aufgelöst werden.")
+        raise ValueError("Target server could not be resolved.")
 
     resolved_addresses = []
     for address in addresses:
         ip_address = ipaddress.ip_address(address[4][0].split("%", 1)[0])
         if not explicitly_allowed and not ip_address.is_global:
-            raise ValueError("Private und lokale WebSocket-Ziele sind nicht erlaubt.")
+            raise ValueError("Private and local WebSocket targets are not allowed.")
         resolved_addresses.append((address[0], str(ip_address)))
 
     # Pin the validated DNS result; the TLS server name and WebSocket Host remain the URL hostname.
@@ -177,15 +177,15 @@ async def relay_messages(
             while True:
                 raw_message = await client.receive_text()
                 if len(raw_message.encode("utf-8")) > MAX_MESSAGE_SIZE:
-                    await send_event({"type": "error", "message": "Nachrichten sind auf 1 MiB begrenzt."})
+                    await send_event({"type": "error", "message": "Messages are limited to 1 MiB."})
                     continue
                 try:
                     event = json.loads(raw_message)
                 except json.JSONDecodeError:
-                    await send_event({"type": "error", "message": "Ungültiges Nachrichtenformat."})
+                    await send_event({"type": "error", "message": "Invalid message format."})
                     continue
                 if not isinstance(event, dict) or event.get("type") != "send" or not isinstance(event.get("message"), str):
-                    await send_event({"type": "error", "message": "Es werden nur Textnachrichten unterstützt."})
+                    await send_event({"type": "error", "message": "Only text messages are supported."})
                     continue
                 message = event["message"]
                 if resolve_message:
@@ -198,7 +198,7 @@ async def relay_messages(
         try:
             async for message in upstream:
                 if isinstance(message, bytes):
-                    await send_event({"type": "error", "message": "Binärnachrichten werden nicht unterstützt."})
+                    await send_event({"type": "error", "message": "Binary messages are not supported."})
                     continue
                 await send_event({"type": "message", "message": message})
             await send_event({
@@ -207,7 +207,7 @@ async def relay_messages(
                 "reason": (upstream.close_reason or "")[:256],
             })
         except Exception:
-            await send_event({"type": "error", "message": "Die Verbindung zum Zielserver wurde unterbrochen."})
+            await send_event({"type": "error", "message": "Connection to the target server was interrupted."})
 
     tasks = set()
     try:

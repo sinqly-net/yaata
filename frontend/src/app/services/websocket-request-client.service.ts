@@ -2,6 +2,7 @@ import {Injectable, signal} from '@angular/core';
 import {environment} from 'root/environments/environment';
 import {UUID} from 'types/UUID';
 import {injectServiceTranslations} from 'services/service-translations';
+import {translateBackendErrorText} from 'utils/backend-error-translations';
 
 export type WebSocketConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 export interface WebSocketLogEntry {
@@ -106,7 +107,9 @@ export class WebSocketRequestClientService {
       if (code && code !== 1000) this.setError(reason || this.translate.instant('service.errors.targetConnectionClosed', {code}));
       this.status.set('disconnected');
     } else if (event['type'] === 'error') {
-      this.setError(typeof event['message'] === 'string' ? event['message'] : this.translate.instant('service.errors.socketError'));
+      this.setError(typeof event['message'] === 'string'
+        ? translateBackendErrorText(event['message'], this.translate)
+        : this.translate.instant('service.errors.socketError'));
     }
   }
 

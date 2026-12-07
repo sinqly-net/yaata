@@ -48,6 +48,10 @@ export interface VaultStoreSettings {
   timeoutSeconds: number;
 }
 
+export type KeyValueStoreProviderSettings =
+  | {consul: ConsulStoreSettings; vault?: never}
+  | {vault: VaultStoreSettings; consul?: never};
+
 export interface KeyValueStoreInstance {
   id: UUID;
   providerId: string;

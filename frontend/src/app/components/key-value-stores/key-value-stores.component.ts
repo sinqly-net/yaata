@@ -16,6 +16,7 @@ import {
   KeyValueStoreGrant,
   KeyValueStoreInstance,
   KeyValueStorePath,
+  KeyValueStoreProviderSettings,
   KeyValueStoreTemplate,
   VaultStoreSettings,
 } from 'types/KeyValueStore';
@@ -280,23 +281,59 @@ export class KeyValueStoresComponent {
   protected saveInstance() {
     const workspaceId = this.workspaceId();
     const template = this.selectedTemplate();
-    if (!workspaceId || !this.form.displayName.trim() || this.isSaving()) return;
-    if (template && !this.isTemplateConfigurable(template)) {
+    if (!workspaceId || this.isSaving()) return;
+    if (!this.form.displayName.trim()) {
+      this.errorKey.set('keyValueStore.errors.nameRequired');
+      return;
+    }
+    if (this.editingInstanceId && this.form.clearCredential && this.form.credential.trim()) {
+      this.errorKey.set('keyValueStore.errors.credentialConflict');
+      return;
+    }
+    if (!this.editingInstanceId && this.form.templateId && !template) {
+      this.errorKey.set('keyValueStore.errors.templateUnavailable');
+      return;
+    }
+    if (!this.editingInstanceId && template && !this.isTemplateConfigurable(template)) {
       this.errorKey.set('keyValueStore.errors.providerUnsupported');
       return;
     }
-    if (!template && !this.isConfiguredProvider(this.form.providerId)) {
-      this.errorKey.set('keyValueStore.errors.providerUnsupported');
-      return;
-    }
-    if (!template && !this.form.baseUrl.trim()) {
-      this.errorKey.set('keyValueStore.errors.endpointRequired');
-      return;
-    }
-    const providerSettings = template ? null : this.providerSettings();
-    if (!template && !providerSettings) {
-      this.errorKey.set('keyValueStore.errors.providerUnsupported');
-      return;
+    const templateBacked = !!this.form.templateId;
+    let providerSettings: KeyValueStoreProviderSettings | null = null;
+    if (!templateBacked) {
+      if (!this.isConfiguredProvider(this.form.providerId)) {
+        this.errorKey.set('keyValueStore.errors.providerUnsupported');
+        return;
+      }
+      if (!this.form.baseUrl.trim()) {
+        this.errorKey.set('keyValueStore.errors.endpointRequired');
+        return;
+      }
+      if (!this.isValidProviderEndpoint(this.form.baseUrl, this.form.allowHttpLoopback)) {
+        this.errorKey.set('keyValueStore.errors.endpointInvalid');
+        return;
+      }
+      const timeoutSeconds = Number(this.form.timeoutSeconds);
+      if (!Number.isFinite(timeoutSeconds) || timeoutSeconds <= 0 || timeoutSeconds > 10) {
+        this.errorKey.set('keyValueStore.errors.timeoutInvalid');
+        return;
+      }
+      if (
+        (this.form.providerId === 'vault' || this.form.providerId === 'openbao')
+        && !this.isValidMount(this.form.mount)
+      ) {
+        this.errorKey.set('keyValueStore.errors.mountInvalid');
+        return;
+      }
+      if (!this.editingInstanceId && this.form.storeKind === 'secret' && !this.form.credential.trim()) {
+        this.errorKey.set('keyValueStore.errors.credentialRequired');
+        return;
+      }
+      providerSettings = this.providerSettings();
+      if (!providerSettings) {
+        this.errorKey.set('keyValueStore.errors.providerUnsupported');
+        return;
+      }
     }
     const pathNames = this.form.paths.map(path => path.name.trim().toLocaleLowerCase());
     if (
@@ -317,11 +354,11 @@ export class KeyValueStoresComponent {
       ...(this.editingInstanceId ? {} : {workspaceId, providerId: template?.providerId ?? this.form.providerId, storeKind: template?.storeKind ?? this.form.storeKind}),
       displayName: this.form.displayName.trim(),
       ...(this.editingInstanceId
-        ? (template ? {} : providerSettings!)
+        ? (templateBacked ? {} : providerSettings!)
         : (template ? {templateId: template.id} : providerSettings!)),
-      ...(this.form.credential ? {credential: this.form.credential} : {}),
+      ...(this.form.credential.trim() ? {credential: this.form.credential} : {}),
       ...(this.editingInstanceId
-        ? {replaceCredential: !!this.form.credential, clearCredential: this.form.clearCredential}
+        ? {replaceCredential: !!this.form.credential.trim(), clearCredential: this.form.clearCredential}
         : {}),
       operations: this.form.operations,
       paths: this.form.paths.map(path => ({...path, name: path.name.trim(), basePath: path.basePath.trim()})),
@@ -359,7 +396,7 @@ export class KeyValueStoresComponent {
       datacenter: this.form.datacenter.trim() || null,
       namespace: this.form.namespace.trim() || null,
       allowHttpLoopback: this.form.allowHttpLoopback,
-      timeoutSeconds: Number(this.form.timeoutSeconds) || 3,
+      timeoutSeconds: Number(this.form.timeoutSeconds),
     };
   }
 
@@ -370,11 +407,61 @@ export class KeyValueStoresComponent {
       kvVersion: this.form.kvVersion,
       namespace: this.form.namespace.trim() || null,
       allowHttpLoopback: this.form.allowHttpLoopback,
-      timeoutSeconds: Number(this.form.timeoutSeconds) || 3,
+      timeoutSeconds: Number(this.form.timeoutSeconds),
     };
   }
 
-  private providerSettings(): {consul: ConsulStoreSettings} | {vault: VaultStoreSettings} | null {
+  private isValidProviderEndpoint(value: string, allowHttpLoopback: boolean): boolean {
+    const endpoint = value.trim();
+    const match = endpoint.match(/^https?:\/\/(\[[\da-f:]+\]|(?:\d+\.){3}\d+)(?::(\d+))?\/?$/i);
+    if (!match) return false;
+
+    let url: URL;
+    try {
+      url = new URL(endpoint);
+    } catch {
+      return false;
+    }
+    if (
+      !['http:', 'https:'].includes(url.protocol)
+      || url.username
+      || url.password
+      || url.search
+      || url.hash
+      || !['', '/'].includes(url.pathname)
+    ) {
+      return false;
+    }
+
+    const rawHostname = match[1];
+    const ipv4Parts = rawHostname.split('.');
+    const isIpv4 = ipv4Parts.length === 4
+      && ipv4Parts.every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
+    const ipv6 = rawHostname.startsWith('[') && rawHostname.endsWith(']')
+      ? rawHostname.slice(1, -1)
+      : '';
+    const isIpv6 = !!ipv6 && /^[\da-f:]+$/i.test(ipv6) && ipv6.includes(':');
+    if (!isIpv4 && !isIpv6) return false;
+
+    if (url.protocol === 'http:') {
+      const isIpv4Loopback = isIpv4 && Number(ipv4Parts[0]) === 127;
+      const isIpv6Loopback = isIpv6 && /^(?:::1|(?:0*:){7}0*1)$/i.test(ipv6);
+      if (!allowHttpLoopback || (!isIpv4Loopback && !isIpv6Loopback)) return false;
+    }
+    return true;
+  }
+
+  private isValidMount(value: string): boolean {
+    const mount = value.trim();
+    const normalized = mount.replace(/^\/+|\/+$/g, '');
+    return mount.length > 0
+      && mount.length <= 128
+      && !!normalized
+      && !normalized.includes('\\')
+      && !normalized.split('/').some(segment => segment === '.' || segment === '..');
+  }
+
+  private providerSettings(): KeyValueStoreProviderSettings | null {
     if (this.form.providerId === 'consul') return {consul: this.consulSettings()};
     if (this.form.providerId === 'vault' || this.form.providerId === 'openbao') {
       return {vault: this.vaultSettings()};
@@ -549,5 +636,9 @@ export class KeyValueStoresComponent {
 
   protected selectedTemplate(): KeyValueStoreTemplate | null {
     return this.templates().find(template => template.id === this.form.templateId) ?? null;
+  }
+
+  protected hasTemplateBackedConfiguration(): boolean {
+    return !!this.form.templateId;
   }
 }

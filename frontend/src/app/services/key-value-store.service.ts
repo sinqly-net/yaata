@@ -9,25 +9,17 @@ import {
   KeyValueStoreGrant,
   KeyValueStoreInstance,
   KeyValueStorePath,
+  KeyValueStoreProviderSettings,
   KeyValueStoreTemplate,
-  VaultStoreSettings,
 } from 'types/KeyValueStore';
 import {UUID} from 'types/UUID';
 
-export interface KeyValueStoreInstancePayload {
+interface KeyValueStoreInstancePayloadBase {
   workspaceId?: UUID;
   providerId?: string;
   displayName: string;
   storeKind?: 'kv' | 'secret';
   templateId?: string | null;
-  consul?: {
-    baseUrl: string;
-    datacenter?: string | null;
-    namespace?: string | null;
-    allowHttpLoopback: boolean;
-    timeoutSeconds: number;
-  };
-  vault?: VaultStoreSettings;
   credential?: string;
   replaceCredential?: boolean;
   clearCredential?: boolean;
@@ -35,6 +27,11 @@ export interface KeyValueStoreInstancePayload {
   paths: KeyValueStorePath[];
   grants: KeyValueStoreGrant[];
 }
+
+export type KeyValueStoreInstancePayload = KeyValueStoreInstancePayloadBase & (
+  | KeyValueStoreProviderSettings
+  | {consul?: never; vault?: never}
+);
 
 @Injectable({providedIn: 'root'})
 export class KeyValueStoreService {

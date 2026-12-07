@@ -201,6 +201,7 @@ describe('KeyValueStoresComponent', () => {
     component.form.baseUrl = 'https://10.2.3.5:8200';
     component.form.mount = 'kv';
     component.form.kvVersion = 2;
+    component.form.timeoutSeconds = 7;
     component.form.credential = 'vault-token';
 
     component.saveInstance();
@@ -214,9 +215,161 @@ describe('KeyValueStoresComponent', () => {
         kvVersion: 2,
         namespace: null,
         allowHttpLoopback: false,
-        timeoutSeconds: 3,
+        timeoutSeconds: 7,
       },
     }));
+  });
+
+  it('rejects invalid endpoints and timeouts before calling the store API', () => {
+    const component = fixture.componentInstance as any;
+    component.openCreate();
+    component.form.displayName = 'Invalid connection';
+    component.form.baseUrl = 'https://store.example.com:8501';
+
+    component.saveInstance();
+
+    expect(storeService.createInstance).not.toHaveBeenCalled();
+    expect(component.errorKey()).toBe('keyValueStore.errors.endpointInvalid');
+
+    component.form.baseUrl = 'http://10.2.3.4:8501';
+    component.saveInstance();
+
+    expect(storeService.createInstance).not.toHaveBeenCalled();
+    expect(component.errorKey()).toBe('keyValueStore.errors.endpointInvalid');
+
+    component.form.baseUrl = 'http://127.0.0.1:8501';
+    component.form.allowHttpLoopback = true;
+    component.form.timeoutSeconds = 0.1;
+    component.saveInstance();
+
+    expect(storeService.createInstance).toHaveBeenCalledWith(expect.objectContaining({
+      consul: expect.objectContaining({allowHttpLoopback: true, timeoutSeconds: 0.1}),
+    }));
+
+    component.openCreate();
+    component.form.displayName = 'Invalid connection';
+    component.form.baseUrl = 'https://10.2.3.4:8501';
+    component.form.timeoutSeconds = 0;
+    component.saveInstance();
+
+    expect(storeService.createInstance).toHaveBeenCalledTimes(1);
+    expect(component.errorKey()).toBe('keyValueStore.errors.timeoutInvalid');
+  });
+
+  it('rejects unsafe Vault mounts and requires credentials for a custom secret store', () => {
+    const component = fixture.componentInstance as any;
+    component.openCreate();
+    component.form.displayName = 'Invalid Vault';
+    component.form.providerId = 'vault';
+    component.form.storeKind = 'secret';
+    component.form.baseUrl = 'https://10.2.3.5:8200';
+    component.form.mount = '../secret';
+    component.form.credential = 'vault-token';
+
+    component.saveInstance();
+
+    expect(storeService.createInstance).not.toHaveBeenCalled();
+    expect(component.errorKey()).toBe('keyValueStore.errors.mountInvalid');
+
+    component.form.mount = 'secret';
+    component.form.credential = '';
+    component.saveInstance();
+
+    expect(storeService.createInstance).not.toHaveBeenCalled();
+    expect(component.errorKey()).toBe('keyValueStore.errors.credentialRequired');
+  });
+
+  it('rejects conflicting credential replacement and deletion locally', () => {
+    const component = fixture.componentInstance as any;
+    component.openEdit({...storeInstance, hasCredential: true});
+    component.form.clearCredential = true;
+    component.form.credential = 'new-token';
+
+    component.saveInstance();
+
+    expect(storeService.updateInstance).not.toHaveBeenCalled();
+    expect(component.errorKey()).toBe('keyValueStore.errors.credentialConflict');
+  });
+
+  it('creates from an authorized template without posting provider settings', () => {
+    const component = fixture.componentInstance as any;
+    const template = {
+      id: 'shared-vault',
+      providerId: 'vault',
+      displayName: 'Shared Vault',
+      storeKind: 'secret',
+      workspaceId: 'workspace-1',
+      operations: ['get', 'health'],
+      supported: true,
+    };
+    component.templates.set([template]);
+    component.openCreate();
+    component.form.displayName = 'Template-backed';
+    component.onTemplateChange(template.id);
+
+    component.saveInstance();
+
+    expect(storeService.createInstance).toHaveBeenCalledWith(expect.objectContaining({
+      templateId: template.id,
+      providerId: template.providerId,
+      storeKind: template.storeKind,
+    }));
+    expect(storeService.createInstance.mock.calls[0][0]).not.toHaveProperty('vault');
+    expect(storeService.createInstance.mock.calls[0][0]).not.toHaveProperty('consul');
+  });
+
+  it('preserves a stored template link when its template is unavailable during editing', () => {
+    const component = fixture.componentInstance as any;
+    const linkedInstance = {
+      ...storeInstance,
+      providerId: 'vault',
+      storeKind: 'secret',
+      templateId: 'removed-template',
+      consul: null,
+      vault: {
+        baseUrl: 'https://10.2.3.5:8200',
+        mount: 'secret',
+        kvVersion: 2,
+        allowHttpLoopback: false,
+        timeoutSeconds: 3,
+      },
+    };
+    component.openEdit(linkedInstance);
+    component.form.displayName = 'Renamed shared connection';
+
+    component.saveInstance();
+
+    expect(storeService.updateInstance).toHaveBeenCalledWith(linkedInstance.id, expect.objectContaining({
+      displayName: 'Renamed shared connection',
+    }));
+    const payload = storeService.updateInstance.mock.calls[0][1];
+    expect(payload).not.toHaveProperty('vault');
+    expect(payload).not.toHaveProperty('consul');
+    expect(payload).not.toHaveProperty('templateId');
+    expect(payload).not.toHaveProperty('providerId');
+  });
+
+  it('tests a saved connection through the generic connection-test API', () => {
+    const component = fixture.componentInstance as any;
+    component.selectInstance(storeInstance);
+
+    component.testConnection();
+
+    expect(storeService.testConnection).toHaveBeenCalledWith(storeInstance.id);
+    expect(component.connectionStatusKey()).toBe('keyValueStore.connection.healthy');
+  });
+
+  it('shows a localized generic save error without exposing server details', () => {
+    const component = fixture.componentInstance as any;
+    storeService.createInstance.mockReturnValueOnce(throwError(() => new Error('sensitive backend detail')));
+    component.openCreate();
+    component.form.displayName = 'Connection';
+    component.form.baseUrl = 'https://10.2.3.4:8501';
+
+    component.saveInstance();
+
+    expect(component.errorKey()).toBe('keyValueStore.errors.save');
+    expect(component.errorKey()).not.toContain('sensitive backend detail');
   });
 
   it('shows a localized load error when the instance request fails', () => {

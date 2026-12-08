@@ -143,7 +143,13 @@ Redis connections support `get`, `set`, `delete`, `exists`, health checks, UTF-8
 
 Redis listing uses native cursor-based `SCAN`, never `KEYS`. Enter a prefix unless a named path already scopes the scan; pages are limited to 1–1000 keys. Redis `COUNT` is only a hint, so the adapter keeps a bounded overflow buffer behind an opaque, user/instance/path/prefix-bound in-memory cursor (five-minute expiry). In multi-process deployments, requests using the same cursor must reach the same backend process. SCAN is not a snapshot and can return duplicate or missing keys while the keyspace changes. `SET` accepts an optional native expiration of 1–31,536,000 whole seconds via one atomic `SET EX` command. Omitting expiration follows Redis semantics and clears any existing TTL when the key is overwritten; expiration is not a guarantee of deletion at an exact wall-clock instant. `ifVersion` and conditional writes remain disabled. Values and returned keys are limited to 512 KiB per operation; Redis operations are not automatically retried and each short-lived client is closed after the operation.
 
-A one-off loopback smoke test against Redis 7.4.2 verified password authentication, health, string CRUD, and one-key SCAN pages. A separate TTL smoke test against an isolated Redis 7.4.2 container verified `SET EX`, clearing an existing TTL on overwrite, and actual expiration; it is not yet a reproducible integration test. TLS certificates were not exercised in these smoke tests.
+Run the reproducible Redis integration test from the backend directory with Docker available:
+
+```bash
+RUN_REDIS_STORE_INTEGRATION=1 CONFIG_PATH=config.yaml PYTHONPATH=src .venv/bin/python -m unittest -v tests.test_redis_key_value_store_integration
+```
+
+The opt-in test starts only its own Redis `7.4.2` containers on random loopback ports and removes them afterward. It verifies password authentication, database isolation and rejection of a database unavailable on the server, missing keys, UTF-8/Base64 CRUD, native TTL expiration, paginated `SCAN`, an unreachable server, and TLS with a generated temporary CA (including hostname verification and rejection of an untrusted CA). The adapter unit tests separately cover timeout mapping and ensure that authentication, connection, timeout, and provider response details are redacted. These are isolated development tests, not production/deployment compatibility checks.
 
 ```yaml
 key_value_store_templates:

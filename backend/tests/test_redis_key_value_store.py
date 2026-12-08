@@ -3,6 +3,12 @@ import unittest
 from unittest.mock import patch
 
 from pydantic import ValidationError
+from redis.exceptions import (
+    AuthenticationError,
+    ConnectionError as RedisConnectionError,
+    ResponseError,
+    TimeoutError as RedisTimeoutError,
+)
 
 from schemas.key_value_store import KeyValueOperationOptions, RedisInstanceSettings
 from services.key_value_store import (
@@ -232,17 +238,46 @@ class RedisKeyValueStoreTests(unittest.IsolatedAsyncioTestCase):
             raise TimeoutError("redis://secret-password@host")
 
         self.client.get = timeout
-        with self.assertRaisesRegex(KeyValueStoreError, "timed out"):
+        with self.assertRaisesRegex(KeyValueStoreError, "timed out") as raised:
             await self.adapter.get("app/key", KeyValueOperationOptions())
+        self.assertNotIn("secret-password", str(raised.exception))
 
-        from redis.exceptions import AuthenticationError
+        async def redis_timeout():
+            raise RedisTimeoutError("secret-password")
+
+        self.client.ping = redis_timeout
+        with self.assertRaisesRegex(KeyValueStoreError, "timed out") as raised:
+            await self.adapter.health()
+        self.assertNotIn("secret-password", str(raised.exception))
 
         async def authentication_error():
             raise AuthenticationError("secret-password")
 
         self.client.ping = authentication_error
-        with self.assertRaisesRegex(KeyValueStoreError, "denied"):
+        with self.assertRaisesRegex(KeyValueStoreError, "denied") as raised:
             await self.adapter.health()
+        self.assertNotIn("secret-password", str(raised.exception))
+
+    async def test_connection_and_provider_errors_are_redacted(self):
+        secret = "redis://user:private-password@private-host"
+
+        async def unavailable(*_args, **_kwargs):
+            raise RedisConnectionError(secret)
+
+        self.client.get = unavailable
+        with self.assertRaisesRegex(
+            KeyValueStoreError, "provider is unavailable"
+        ) as raised:
+            await self.adapter.get("app/key", KeyValueOperationOptions())
+        self.assertNotIn(secret, str(raised.exception))
+
+        async def rejected(*_args, **_kwargs):
+            raise ResponseError(f"ERR private provider response: {secret}")
+
+        self.client.set = rejected
+        with self.assertRaisesRegex(KeyValueStoreError, "provider rejected") as raised:
+            await self.adapter.set("app/key", "value", KeyValueOperationOptions())
+        self.assertNotIn(secret, str(raised.exception))
 
     async def test_adapter_closes_client(self):
         await self.adapter.aclose()

@@ -18,6 +18,7 @@ import {
   KeyValueStorePath,
   KeyValueStoreProviderSettings,
   KeyValueStoreTemplate,
+  RedisStoreSettings,
   VaultStoreSettings,
 } from 'types/KeyValueStore';
 import {UUID} from 'types/UUID';
@@ -30,6 +31,12 @@ interface StoreForm {
   providerId: string;
   storeKind: 'kv' | 'secret';
   baseUrl: string;
+  redisHost: string;
+  redisPort: number;
+  redisDatabase: number;
+  redisUsername: string;
+  redisTls: boolean;
+  allowInsecureLoopback: boolean;
   datacenter: string;
   namespace: string;
   allowHttpLoopback: boolean;
@@ -44,7 +51,7 @@ interface StoreForm {
 }
 
 const supportedOperations: KeyValueOperation[] = ['get', 'set', 'delete', 'exists', 'health'];
-const configuredProviderIds = new Set<ConfiguredKeyValueProviderId>(['consul', 'vault', 'openbao']);
+const configuredProviderIds = new Set<ConfiguredKeyValueProviderId>(['consul', 'vault', 'openbao', 'redis']);
 
 @Component({
   selector: 'app-key-value-stores',
@@ -104,6 +111,12 @@ export class KeyValueStoresComponent {
       providerId: 'consul',
       storeKind: 'kv',
       baseUrl: '',
+      redisHost: '',
+      redisPort: 6379,
+      redisDatabase: 0,
+      redisUsername: '',
+      redisTls: true,
+      allowInsecureLoopback: false,
       datacenter: '',
       namespace: '',
       allowHttpLoopback: false,
@@ -158,8 +171,8 @@ export class KeyValueStoresComponent {
     this.selectedInstance.set(null);
     this.selectedPathId.set(null);
     this.form = this.emptyForm();
-    const firstProvider = this.supportedProviders()[0];
-    if (firstProvider && !this.supportedProviders().some(provider => provider.id === this.form.providerId)) {
+    const firstProvider = this.configurableProviders()[0];
+    if (firstProvider && !this.configurableProviders().some(provider => provider.id === this.form.providerId)) {
       this.onProviderChange(firstProvider.id);
     }
     this.isFormOpen.set(true);
@@ -178,6 +191,12 @@ export class KeyValueStoresComponent {
       providerId: instance.providerId,
       storeKind: instance.storeKind,
       baseUrl: instance.consul?.baseUrl ?? instance.vault?.baseUrl ?? '',
+      redisHost: instance.redis?.host ?? '',
+      redisPort: instance.redis?.port ?? 6379,
+      redisDatabase: instance.redis?.database ?? 0,
+      redisUsername: instance.redis?.username ?? '',
+      redisTls: instance.redis?.tls ?? true,
+      allowInsecureLoopback: instance.redis?.allowInsecureLoopback ?? false,
       datacenter: instance.consul?.datacenter ?? '',
       namespace: instance.consul?.namespace ?? instance.vault?.namespace ?? '',
       allowHttpLoopback: instance.consul?.allowHttpLoopback ?? instance.vault?.allowHttpLoopback ?? false,
@@ -223,6 +242,11 @@ export class KeyValueStoresComponent {
   }
 
   protected onStoreKindChange(storeKind: 'kv' | 'secret') {
+    if (this.form.providerId === 'redis') {
+      this.form.storeKind = 'kv';
+      this.form.operations = [];
+      return;
+    }
     this.form.storeKind = storeKind;
     this.form.operations = storeKind === 'secret'
       ? ['get', 'health']
@@ -230,13 +254,18 @@ export class KeyValueStoresComponent {
   }
 
   protected onProviderChange(providerId: string) {
-    if (!this.isConfiguredProvider(providerId) || !this.supportedProviders().some(provider => provider.id === providerId)) {
+    if (!this.isConfiguredProvider(providerId) || !this.configurableProviders().some(provider => provider.id === providerId)) {
       this.errorKey.set('keyValueStore.errors.providerUnsupported');
       return;
     }
     this.form.providerId = providerId;
     this.errorKey.set(null);
-    this.onStoreKindChange(providerId === 'consul' ? 'kv' : 'secret');
+    if (providerId === 'redis') {
+      this.form.storeKind = 'kv';
+      this.form.operations = [];
+    } else {
+      this.onStoreKindChange(providerId === 'consul' ? 'kv' : 'secret');
+    }
   }
 
   protected toggleOperation(operation: KeyValueOperation, event: Event) {
@@ -305,13 +334,42 @@ export class KeyValueStoresComponent {
         this.errorKey.set('keyValueStore.errors.providerUnsupported');
         return;
       }
-      if (!this.form.baseUrl.trim()) {
-        this.errorKey.set('keyValueStore.errors.endpointRequired');
-        return;
-      }
-      if (!this.isValidProviderEndpoint(this.form.baseUrl, this.form.allowHttpLoopback)) {
-        this.errorKey.set('keyValueStore.errors.endpointInvalid');
-        return;
+      if (this.form.providerId === 'redis') {
+        if (!this.form.redisHost.trim()) {
+          this.errorKey.set('keyValueStore.errors.endpointRequired');
+          return;
+        }
+        if (!this.isValidRedisHost(this.form.redisHost)) {
+          this.errorKey.set('keyValueStore.errors.redisHostInvalid');
+          return;
+        }
+        const port = Number(this.form.redisPort);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) {
+          this.errorKey.set('keyValueStore.errors.redisPortInvalid');
+          return;
+        }
+        const database = Number(this.form.redisDatabase);
+        if (!Number.isInteger(database) || database < 0 || database > 15) {
+          this.errorKey.set('keyValueStore.errors.redisDatabaseInvalid');
+          return;
+        }
+        if (this.form.redisUsername && !/^[A-Za-z0-9._-]{1,128}$/.test(this.form.redisUsername.trim())) {
+          this.errorKey.set('keyValueStore.errors.redisUsernameInvalid');
+          return;
+        }
+        if (!this.form.redisTls && (!this.form.allowInsecureLoopback || !this.isRedisLoopback(this.form.redisHost))) {
+          this.errorKey.set('keyValueStore.errors.redisTransportInvalid');
+          return;
+        }
+      } else {
+        if (!this.form.baseUrl.trim()) {
+          this.errorKey.set('keyValueStore.errors.endpointRequired');
+          return;
+        }
+        if (!this.isValidProviderEndpoint(this.form.baseUrl, this.form.allowHttpLoopback)) {
+          this.errorKey.set('keyValueStore.errors.endpointInvalid');
+          return;
+        }
       }
       const timeoutSeconds = Number(this.form.timeoutSeconds);
       if (!Number.isFinite(timeoutSeconds) || timeoutSeconds <= 0 || timeoutSeconds > 10) {
@@ -411,6 +469,40 @@ export class KeyValueStoresComponent {
     };
   }
 
+  private redisSettings(): RedisStoreSettings {
+    return {
+      host: this.form.redisHost.trim().replace(/^\[|\]$/g, ''),
+      port: Number(this.form.redisPort),
+      database: Number(this.form.redisDatabase),
+      username: this.form.redisUsername.trim() || null,
+      tls: this.form.redisTls,
+      allowInsecureLoopback: this.form.allowInsecureLoopback,
+      timeoutSeconds: Number(this.form.timeoutSeconds),
+    };
+  }
+
+  private isValidRedisHost(value: string): boolean {
+    const host = value.trim().replace(/^\[|\]$/g, '');
+    if (host.includes(':')) {
+      if (!/^[\da-f:]+$/i.test(host)) return false;
+      try {
+        new URL(`https://[${host}]:6379`);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    const parts = host.split('.');
+    return parts.length === 4
+      && parts.every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
+  }
+
+  private isRedisLoopback(value: string): boolean {
+    const host = value.trim().replace(/^\[|\]$/g, '').toLowerCase();
+    if (host.includes(':')) return /^(?:::1|(?:0*:){7}0*1)$/.test(host);
+    return Number(host.split('.')[0]) === 127;
+  }
+
   private isValidProviderEndpoint(value: string, allowHttpLoopback: boolean): boolean {
     const endpoint = value.trim();
     const match = endpoint.match(/^https?:\/\/(\[[\da-f:]+\]|(?:\d+\.){3}\d+)(?::(\d+))?\/?$/i);
@@ -466,6 +558,7 @@ export class KeyValueStoresComponent {
     if (this.form.providerId === 'vault' || this.form.providerId === 'openbao') {
       return {vault: this.vaultSettings()};
     }
+    if (this.form.providerId === 'redis') return {redis: this.redisSettings()};
     return null;
   }
 
@@ -599,7 +692,13 @@ export class KeyValueStoresComponent {
   }
 
   protected hasSupportedProvider(): boolean {
-    return this.supportedProviders().length > 0;
+    return this.configurableProviders().length > 0;
+  }
+
+  protected configurableProviders(): KeyValueProvider[] {
+    return this.providers().filter(provider =>
+      this.isConfiguredProvider(provider.id) && (provider.supported || provider.id === 'redis'),
+    );
   }
 
   protected supportedProviders(): KeyValueProvider[] {
@@ -611,7 +710,8 @@ export class KeyValueStoresComponent {
   }
 
   protected canEditConfiguration(instance: KeyValueStoreInstance): boolean {
-    return instance.canManage && instance.supported && this.isConfiguredProvider(instance.providerId);
+    return instance.canManage && this.isConfiguredProvider(instance.providerId)
+      && (instance.supported || instance.providerId === 'redis');
   }
 
   private isConfiguredProvider(providerId: string): providerId is ConfiguredKeyValueProviderId {
@@ -619,15 +719,19 @@ export class KeyValueStoresComponent {
   }
 
   protected isTemplateConfigurable(template: KeyValueStoreTemplate): boolean {
-    return template.supported && this.isConfiguredProvider(template.providerId);
+    return this.isConfiguredProvider(template.providerId)
+      && (template.supported || template.providerId === 'redis');
   }
 
   protected canConfigureOperation(operation: KeyValueOperation): boolean {
+    if (this.isFormOpen() && this.form.providerId === 'redis') return false;
     const instance = this.selectedInstance();
     if (instance) return instance.capabilities[operation];
     const template = this.selectedTemplate();
     if (template) return this.isTemplateConfigurable(template) && template.operations.includes(operation);
-    return this.isConfiguredProvider(this.form.providerId) && supportedOperations.includes(operation);
+    return this.form.providerId !== 'redis'
+      && this.isConfiguredProvider(this.form.providerId)
+      && supportedOperations.includes(operation);
   }
 
   protected operationLabelKey(operation: KeyValueOperation): string {

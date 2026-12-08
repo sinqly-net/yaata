@@ -132,6 +132,39 @@ key_value_store_templates:
             config.key_value_store_templates[0].token_env, "CONSUL_SECRET_TOKEN"
         )
 
+    def test_redis_template_requires_allowlisted_address_and_uses_password_reference(
+        self,
+    ):
+        redis_template = VALID_CONFIG + """\
+key_value_store_allowed_networks:
+  - 10.1.0.0/16
+key_value_store_templates:
+  - id: shared-redis
+    providerId: redis
+    displayName: Shared Redis
+    storeKind: kv
+    workspaceId: 2bd2ff7e-bc30-43e0-8d23-fd15e3c7c75e
+    allowedUserIds:
+      - 12cdcb52-9011-4d16-b752-a22f8f2f25c1
+    passwordEnv: REDIS_PASSWORD
+    redis:
+      host: 10.1.2.3
+      port: 6379
+      database: 2
+      username: yaata-user
+      tls: true
+"""
+        config = config_module.load_config(str(self.write_config(redis_template)))
+        template = config.key_value_store_templates[0]
+        self.assertEqual(template.redis.host, "10.1.2.3")
+        self.assertEqual(template.password_env, "REDIS_PASSWORD")
+
+        disallowed_template = redis_template.replace("10.1.2.3", "192.0.2.10")
+        with self.assertRaises(ValidationError):
+            config_module.load_config(
+                str(self.write_config(disallowed_template, "disallowed-redis.yaml"))
+            )
+
     def test_invalid_key_value_store_token_environment_name_is_rejected(self):
         invalid_config = VALID_CONFIG + """\
 key_value_store_allowed_networks:

@@ -10,6 +10,8 @@ from schemas.key_value_store import (
     KeyValuePath,
     KeyValueStoreInstanceCreate,
     KeyValueStoreInstanceUpdate,
+    KeyValueStoreTemplateConfig,
+    RedisInstanceSettings,
     VaultInstanceSettings,
 )
 
@@ -98,13 +100,94 @@ class KeyValueStoreSchemaTests(unittest.TestCase):
                     options={"prefix": prefix},
                 )
 
-    def test_provider_is_selected_only_from_supported_server_adapter(self):
+    def test_redis_configuration_is_validated_without_enabling_operations(self):
         with self.assertRaises(ValidationError):
             KeyValueStoreInstanceCreate(
                 workspaceId=uuid4(),
                 providerId="redis",
                 displayName="Redis",
                 consul={"baseUrl": "https://192.0.2.10:8501"},
+            )
+
+        settings = RedisInstanceSettings(
+            host="[2001:db8::10]",
+            port=6380,
+            database=4,
+            username="yaata-user",
+            tls=True,
+        )
+        self.assertEqual(settings.host, "2001:db8::10")
+        self.assertEqual(settings.database, 4)
+        for invalid_settings in (
+            {"host": "redis.internal"},
+            {"host": "0.0.0.0"},
+            {"host": "192.0.2.10", "tls": False},
+            {"host": "192.0.2.10", "port": 0},
+            {"host": "192.0.2.10", "database": 16},
+            {"host": "192.0.2.10", "username": "invalid user"},
+        ):
+            with self.subTest(settings=invalid_settings), self.assertRaises(
+                ValidationError
+            ):
+                RedisInstanceSettings.model_validate(invalid_settings)
+
+        loopback = RedisInstanceSettings(
+            host="127.0.0.1", tls=False, allowInsecureLoopback=True
+        )
+        self.assertTrue(loopback.allow_insecure_loopback)
+
+        request = KeyValueStoreInstanceCreate(
+            workspaceId=uuid4(),
+            providerId="redis",
+            displayName="Redis",
+            storeKind="kv",
+            redis=settings,
+            credential="redis-password",
+            operations=[],
+        )
+        self.assertEqual(request.redis.host, "2001:db8::10")
+        with self.assertRaises(ValidationError):
+            KeyValueStoreInstanceCreate(
+                workspaceId=uuid4(),
+                providerId="redis",
+                displayName="Redis",
+                storeKind="kv",
+                redis=settings,
+                operations=["get"],
+            )
+        with self.assertRaises(ValidationError):
+            KeyValueStoreInstanceCreate(
+                workspaceId=uuid4(),
+                providerId="redis",
+                displayName="Redis",
+                storeKind="secret",
+                redis=settings,
+            )
+
+    def test_redis_templates_can_reference_server_password_without_grants(self):
+        user_id = uuid4()
+        template = KeyValueStoreTemplateConfig(
+            id="redis-dev",
+            providerId="redis",
+            displayName="Development Redis",
+            storeKind="kv",
+            workspaceId=uuid4(),
+            allowedUserIds=[user_id],
+            redis={"host": "192.0.2.10", "tls": True},
+            passwordEnv="REDIS_PASSWORD",
+        )
+        self.assertEqual(template.redis.host, "192.0.2.10")
+        self.assertEqual(template.password_env, "REDIS_PASSWORD")
+        with self.assertRaises(ValidationError):
+            KeyValueStoreTemplateConfig(
+                id="redis-dev",
+                providerId="redis",
+                displayName="Development Redis",
+                storeKind="kv",
+                workspaceId=uuid4(),
+                allowedUserIds=[user_id],
+                permissions={user_id: ["get"]},
+                redis={"host": "192.0.2.10"},
             )
 
         request = KeyValueOperationRequest(

@@ -30,7 +30,7 @@ interface KeyValueStoreInstancePayloadBase {
 
 export type KeyValueStoreInstancePayload = KeyValueStoreInstancePayloadBase & (
   | KeyValueStoreProviderSettings
-  | {consul?: never; vault?: never}
+  | {consul?: never; vault?: never; redis?: never}
 );
 
 @Injectable({providedIn: 'root'})

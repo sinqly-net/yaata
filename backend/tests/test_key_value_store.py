@@ -19,6 +19,7 @@ from schemas.key_value_store import (
     KeyValueOperationResult,
     KeyValuePath,
     KeyValueStoreKind,
+    RedisInstanceSettings,
     VaultInstanceSettings,
 )
 from services.consul_key_value_store import ConsulKeyValueStoreAdapter
@@ -57,6 +58,22 @@ class KeyValueStoreSecurityTests(unittest.TestCase):
         ):
             with self.assertRaises(KeyValueStoreError):
                 validate_provider_network(settings)
+
+        redis_settings = RedisInstanceSettings(host="10.2.3.4", tls=True)
+        with patch.object(config, "key_value_store_allowed_networks", ["10.0.0.0/8"]):
+            validate_provider_network(redis_settings)
+        with patch.object(
+            config, "key_value_store_allowed_networks", ["192.168.0.0/16"]
+        ):
+            with self.assertRaises(KeyValueStoreError):
+                validate_provider_network(redis_settings)
+
+    def test_redis_is_configurable_but_has_no_adapter(self):
+        self.assertTrue(key_value_store_registry.is_configurable("redis"))
+        self.assertFalse(key_value_store_registry.is_supported("redis"))
+        self.assertFalse(
+            key_value_store_registry.capabilities_for("redis", KeyValueStoreKind.KV).get
+        )
 
     def test_permissions_are_instance_and_user_specific(self):
         owner_id = uuid4()

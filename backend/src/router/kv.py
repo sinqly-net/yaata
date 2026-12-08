@@ -28,6 +28,7 @@ from schemas.key_value_store import (
     KeyValueStoreInstanceUpdate,
     KeyValueStoreKind,
     KeyValueStoreTemplateDTO,
+    RedisInstanceSettings,
     VaultInstanceSettings,
 )
 from services.key_value_store import (
@@ -220,21 +221,30 @@ async def _instance_dto(
             operations = []
     consul_settings = None
     vault_settings = None
+    redis_settings = None
     supported = key_value_store_registry.is_supported(instance.provider_id)
     available = supported and template_available
-    if template is None and instance.provider_id in {"consul", "vault", "openbao"}:
+    if template is None and instance.provider_id in {
+        "consul",
+        "vault",
+        "openbao",
+        "redis",
+    }:
         try:
-            settings_model = (
-                ConsulInstanceSettings
-                if instance.provider_id == "consul"
-                else VaultInstanceSettings
-            )
+            settings_model = {
+                "consul": ConsulInstanceSettings,
+                "vault": VaultInstanceSettings,
+                "openbao": VaultInstanceSettings,
+                "redis": RedisInstanceSettings,
+            }[instance.provider_id]
             provider_settings = settings_model.model_validate(instance.settings)
             validate_provider_network(provider_settings)
             if instance.provider_id == "consul":
                 consul_settings = provider_settings
-            else:
+            elif instance.provider_id in {"vault", "openbao"}:
                 vault_settings = provider_settings
+            else:
+                redis_settings = provider_settings
             if instance.encrypted_credential:
                 decrypt_credential(instance.encrypted_credential)
             if (
@@ -245,13 +255,12 @@ async def _instance_dto(
         except Exception:
             available = False
     elif template is not None:
-        provider_settings = (
-            template.consul
-            if instance.provider_id == "consul"
-            else (
-                template.vault if instance.provider_id in {"vault", "openbao"} else None
-            )
-        )
+        provider_settings = {
+            "consul": template.consul,
+            "vault": template.vault,
+            "openbao": template.vault,
+            "redis": template.redis,
+        }.get(instance.provider_id)
         if provider_settings is None:
             available = False
         else:
@@ -259,8 +268,10 @@ async def _instance_dto(
                 validate_provider_network(provider_settings)
                 if instance.provider_id == "consul":
                     consul_settings = provider_settings
-                else:
+                elif instance.provider_id in {"vault", "openbao"}:
                     vault_settings = provider_settings
+                else:
+                    redis_settings = provider_settings
                 if instance.store_kind == KeyValueStoreKind.SECRET and not (
                     instance.encrypted_credential
                     and decrypt_credential(instance.encrypted_credential)
@@ -268,10 +279,16 @@ async def _instance_dto(
                     and os.environ.get(template.token_env)
                 ):
                     available = False
+                if instance.provider_id == "redis" and template.password_env:
+                    if not os.environ.get(template.password_env):
+                        available = False
             except Exception:
                 available = False
     elif instance.template_id and not template_available:
         available = False
+
+    if not supported:
+        operations = []
 
     selection_id = await _selected_path_id(instance.id, user.id, db)
     valid_path_ids = {UUID(path["id"]) for path in instance.paths}
@@ -289,6 +306,8 @@ async def _instance_dto(
                 ]
             except (AttributeError, ValueError):
                 continue
+    if not supported:
+        granted_operations = {}
 
     return KeyValueStoreInstanceDTO(
         id=instance.id,
@@ -299,6 +318,7 @@ async def _instance_dto(
         templateId=instance.template_id,
         consul=consul_settings,
         vault=vault_settings,
+        redis=redis_settings,
         paths=instance.paths,
         selectedPathId=selection_id,
         operations=operations,
@@ -320,6 +340,9 @@ async def _instance_dto(
             or template
             and template.token_env
             and os.environ.get(template.token_env)
+            or template
+            and template.password_env
+            and os.environ.get(template.password_env)
         ),
         isOwner=owner,
         canManage=can_manage,
@@ -468,7 +491,7 @@ async def create_store_instance(
         )
         if template is None:
             raise HTTPException(status_code=404, detail="Store template was not found")
-        if not key_value_store_registry.is_supported(template.provider_id):
+        if not key_value_store_registry.is_configurable(template.provider_id):
             raise HTTPException(
                 status_code=501, detail="This store provider is not supported"
             )
@@ -489,7 +512,12 @@ async def create_store_instance(
             )
         settings_data = {}
     else:
-        provider_settings = data.consul if data.provider_id == "consul" else data.vault
+        provider_settings = {
+            "consul": data.consul,
+            "vault": data.vault,
+            "openbao": data.vault,
+            "redis": data.redis,
+        }.get(data.provider_id)
         if provider_settings is None:
             raise HTTPException(
                 status_code=400, detail="Provider connection settings are required"
@@ -506,19 +534,27 @@ async def create_store_instance(
                 status_code=400,
                 detail="Vault-compatible providers require secret stores",
             )
+        if data.provider_id == "redis" and data.store_kind != KeyValueStoreKind.KV:
+            raise HTTPException(
+                status_code=400, detail="Redis providers require key-value stores"
+            )
         operations = (
-            data.operations
-            if data.operations is not None
+            []
+            if data.provider_id == "redis"
             else (
-                [KeyValueOperation.GET, KeyValueOperation.HEALTH]
-                if data.store_kind == KeyValueStoreKind.SECRET
-                else [
-                    KeyValueOperation.GET,
-                    KeyValueOperation.SET,
-                    KeyValueOperation.DELETE,
-                    KeyValueOperation.EXISTS,
-                    KeyValueOperation.HEALTH,
-                ]
+                data.operations
+                if data.operations is not None
+                else (
+                    [KeyValueOperation.GET, KeyValueOperation.HEALTH]
+                    if data.store_kind == KeyValueStoreKind.SECRET
+                    else [
+                        KeyValueOperation.GET,
+                        KeyValueOperation.SET,
+                        KeyValueOperation.DELETE,
+                        KeyValueOperation.EXISTS,
+                        KeyValueOperation.HEALTH,
+                    ]
+                )
             )
         )
         settings_data = provider_settings.model_dump(mode="json", by_alias=True)
@@ -576,19 +612,31 @@ async def update_store_instance(
 
     if template is None:
         if instance.provider_id == "consul":
-            if data.vault is not None:
+            if data.vault is not None or data.redis is not None:
                 raise HTTPException(
                     status_code=400,
                     detail="Store settings do not match the configured provider",
                 )
             settings = data.consul
         elif instance.provider_id in {"vault", "openbao"}:
-            if data.consul is not None:
+            if data.consul is not None or data.redis is not None:
                 raise HTTPException(
                     status_code=400,
                     detail="Store settings do not match the configured provider",
                 )
             settings = data.vault
+        elif instance.provider_id == "redis":
+            if data.consul is not None or data.vault is not None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Store settings do not match the configured provider",
+                )
+            if data.operations or data.grants:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Unsupported Redis stores cannot grant operations",
+                )
+            settings = data.redis
         else:
             raise HTTPException(
                 status_code=501, detail="This store provider is not supported"
@@ -599,7 +647,7 @@ async def update_store_instance(
             except KeyValueStoreError as error:
                 raise _http_error(error) from error
             instance.settings = settings.model_dump(mode="json", by_alias=True)
-    elif data.consul is not None or data.vault is not None:
+    elif data.consul is not None or data.vault is not None or data.redis is not None:
         raise HTTPException(
             status_code=400, detail="Shared template settings cannot be changed here"
         )

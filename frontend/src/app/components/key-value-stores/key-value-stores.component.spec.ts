@@ -18,6 +18,7 @@ const storeInstance: KeyValueStoreInstance = {
   templateId: null,
   consul: {baseUrl: 'https://10.2.3.4:8501', allowHttpLoopback: false, timeoutSeconds: 3},
   vault: null,
+  redis: null,
   paths: [],
   selectedPathId: null,
   operations: ['get', 'set', 'delete', 'exists', 'health'],
@@ -55,6 +56,7 @@ describe('KeyValueStoresComponent', () => {
         {id: 'consul', displayName: 'Consul', supported: true},
         {id: 'vault', displayName: 'Vault', supported: true},
         {id: 'openbao', displayName: 'OpenBao', supported: true},
+        {id: 'redis', displayName: 'Redis', supported: false},
         {id: 'future-provider', displayName: 'Future Provider', supported: true},
       ])),
       getTemplates: vi.fn(() => of([])),
@@ -105,6 +107,11 @@ describe('KeyValueStoresComponent', () => {
     expect(component.supportedProviders().map((provider: any) => provider.id)).toEqual([
       'consul', 'vault', 'openbao',
     ]);
+    expect(component.configurableProviders().map((provider: any) => provider.id)).toEqual([
+      'consul', 'vault', 'openbao', 'redis',
+    ]);
+    expect(component.isTemplateConfigurable({providerId: 'redis', supported: false})).toBe(true);
+    expect(component.isProviderSupportedInUi({id: 'redis', displayName: 'Redis', supported: false})).toBe(false);
     expect(component.isProviderSupportedInUi({
       id: 'future-provider', displayName: 'Future Provider', supported: true,
     })).toBe(false);
@@ -124,6 +131,78 @@ describe('KeyValueStoresComponent', () => {
 
     expect(storeService.createInstance).not.toHaveBeenCalled();
     expect(component.errorKey()).toBe('keyValueStore.errors.providerUnsupported');
+  });
+
+  it('creates a Redis connection with secure settings but no operations', () => {
+    const component = fixture.componentInstance as any;
+    component.openCreate();
+    component.onProviderChange('redis');
+    component.form.displayName = 'Development Redis';
+    component.form.redisHost = '10.2.3.6';
+    component.form.redisPort = 6380;
+    component.form.redisDatabase = 3;
+    component.form.redisUsername = 'yaata-user';
+    component.form.redisTls = true;
+    component.form.credential = 'redis-password';
+    expect(component.canConfigureOperation('get')).toBe(false);
+
+    component.saveInstance();
+
+    expect(storeService.createInstance).toHaveBeenCalledWith(expect.objectContaining({
+      providerId: 'redis',
+      storeKind: 'kv',
+      redis: {
+        host: '10.2.3.6',
+        port: 6380,
+        database: 3,
+        username: 'yaata-user',
+        tls: true,
+        allowInsecureLoopback: false,
+        timeoutSeconds: 3,
+      },
+      credential: 'redis-password',
+      operations: [],
+      grants: [],
+    }));
+  });
+
+  it('requires TLS for non-loopback Redis and validates host literals', () => {
+    const component = fixture.componentInstance as any;
+    component.openCreate();
+    component.onProviderChange('redis');
+    component.form.displayName = 'Remote Redis';
+    component.form.redisHost = 'redis.example.com';
+    component.saveInstance();
+    expect(component.errorKey()).toBe('keyValueStore.errors.redisHostInvalid');
+
+    component.form.redisHost = '10.2.3.6';
+    component.form.redisTls = false;
+    component.form.allowInsecureLoopback = true;
+    component.saveInstance();
+    expect(component.errorKey()).toBe('keyValueStore.errors.redisTransportInvalid');
+    expect(storeService.createInstance).not.toHaveBeenCalled();
+  });
+
+  it('allows owners to edit unsupported Redis connection settings but never execute', () => {
+    const component = fixture.componentInstance as any;
+    const redisInstance = {
+      ...storeInstance,
+      providerId: 'redis',
+      supported: false,
+      available: false,
+      consul: null,
+      redis: {
+        host: '192.0.2.20', port: 6379, database: 0, username: null,
+        tls: true, allowInsecureLoopback: false, timeoutSeconds: 3,
+      },
+      operations: [],
+      capabilities: {...storeInstance.capabilities, get: false, set: false, delete: false, exists: false, health: false},
+    };
+
+    expect(component.canEditConfiguration(redisInstance)).toBe(true);
+    component.selectInstance(redisInstance);
+    expect(component.canExecute('get')).toBe(false);
+    expect(component.canConfigureOperation('get')).toBe(false);
   });
 
   it('sends an operation with the selected instance and exposes the result', () => {

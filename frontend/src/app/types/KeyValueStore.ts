@@ -3,7 +3,7 @@ import {UUID} from 'types/UUID';
 export type KeyValueStoreKind = 'kv' | 'secret';
 export type KeyValueOperation = 'get' | 'set' | 'delete' | 'exists' | 'list' | 'health';
 export type KeyValueEncoding = 'utf8' | 'base64';
-export type ConfiguredKeyValueProviderId = 'consul' | 'vault' | 'openbao';
+export type ConfiguredKeyValueProviderId = 'consul' | 'vault' | 'openbao' | 'redis';
 
 export interface KeyValueProvider {
   id: string;
@@ -48,9 +48,20 @@ export interface VaultStoreSettings {
   timeoutSeconds: number;
 }
 
+export interface RedisStoreSettings {
+  host: string;
+  port: number;
+  database: number;
+  username: string | null;
+  tls: boolean;
+  allowInsecureLoopback: boolean;
+  timeoutSeconds: number;
+}
+
 export type KeyValueStoreProviderSettings =
   | {consul: ConsulStoreSettings; vault?: never}
-  | {vault: VaultStoreSettings; consul?: never};
+  | {vault: VaultStoreSettings; consul?: never}
+  | {redis: RedisStoreSettings; consul?: never; vault?: never};
 
 export interface KeyValueStoreInstance {
   id: UUID;
@@ -61,6 +72,7 @@ export interface KeyValueStoreInstance {
   templateId: string | null;
   consul: ConsulStoreSettings | null;
   vault: VaultStoreSettings | null;
+  redis: RedisStoreSettings | null;
   paths: KeyValueStorePath[];
   selectedPathId: UUID | null;
   operations: KeyValueOperation[];

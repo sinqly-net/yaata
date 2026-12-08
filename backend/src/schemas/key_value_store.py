@@ -184,6 +184,55 @@ class VaultInstanceSettings(BaseModel):
         return self
 
 
+class RedisInstanceSettings(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    host: str = Field(min_length=1, max_length=128)
+    port: int = Field(default=6379, ge=1, le=65535)
+    database: int = Field(default=0, ge=0, le=15)
+    username: Optional[str] = Field(default=None, max_length=128)
+    tls: bool = True
+    allow_insecure_loopback: bool = Field(default=False, alias="allowInsecureLoopback")
+    timeout_seconds: float = Field(default=3.0, alias="timeoutSeconds", gt=0, le=10)
+
+    @field_validator("host")
+    @classmethod
+    def validate_host(cls, value: str) -> str:
+        normalized = value.strip()
+        if normalized.startswith("[") and normalized.endswith("]"):
+            normalized = normalized[1:-1]
+        if "%" in normalized:
+            raise ValueError("Redis host cannot include an IPv6 scope identifier")
+        try:
+            address = ipaddress.ip_address(normalized)
+        except ValueError as error:
+            raise ValueError("Redis host must be an IP literal") from error
+        if address.is_unspecified or address.is_multicast:
+            raise ValueError("Redis host must be a usable unicast address")
+        return str(address)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", value):
+            raise ValueError("Redis username contains unsupported characters")
+        return value
+
+    @model_validator(mode="after")
+    def validate_transport(self):
+        address = ipaddress.ip_address(self.host)
+        if not self.tls and not (self.allow_insecure_loopback and address.is_loopback):
+            raise ValueError(
+                "Redis requires TLS except for explicitly enabled loopback"
+            )
+        return self
+
+
 class KeyValueStoreTemplateConfig(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
@@ -198,7 +247,11 @@ class KeyValueStoreTemplateConfig(BaseModel):
     permissions: Dict[UUID, List[KeyValueOperation]] = Field(default_factory=dict)
     consul: Optional[ConsulInstanceSettings] = None
     vault: Optional[VaultInstanceSettings] = None
+    redis: Optional[RedisInstanceSettings] = None
     token_env: Optional[str] = Field(default=None, alias="tokenEnv", max_length=128)
+    password_env: Optional[str] = Field(
+        default=None, alias="passwordEnv", max_length=128
+    )
 
     @field_validator("display_name")
     @classmethod
@@ -215,6 +268,13 @@ class KeyValueStoreTemplateConfig(BaseModel):
             raise ValueError("tokenEnv must be an environment variable name")
         return value
 
+    @field_validator("password_env")
+    @classmethod
+    def validate_password_env(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and not re.fullmatch(r"[A-Z_][A-Z0-9_]*", value):
+            raise ValueError("passwordEnv must be an environment variable name")
+        return value
+
     @model_validator(mode="after")
     def validate_template(self):
         if len(self.allowed_user_ids) != len(set(self.allowed_user_ids)):
@@ -227,13 +287,25 @@ class KeyValueStoreTemplateConfig(BaseModel):
             if len(operations) != len(set(operations)):
                 raise ValueError("Template operations must be unique per user")
         if self.provider_id == "consul":
-            if self.consul is None or self.vault is not None:
+            if self.consul is None or self.vault is not None or self.redis is not None:
                 raise ValueError("Consul templates require Consul connection settings")
         elif self.provider_id in {"vault", "openbao"}:
-            if self.vault is None or self.consul is not None:
+            if self.vault is None or self.consul is not None or self.redis is not None:
                 raise ValueError("Vault-compatible templates require Vault settings")
-        elif self.consul is not None or self.vault is not None:
+        elif self.provider_id == "redis":
+            if self.redis is None or self.consul is not None or self.vault is not None:
+                raise ValueError("Redis templates require Redis connection settings")
+        elif any((self.consul, self.vault, self.redis)):
             raise ValueError("Provider settings do not match the template provider")
+        if self.provider_id == "redis":
+            if self.store_kind != KeyValueStoreKind.KV:
+                raise ValueError("Redis stores must use the key-value store kind")
+            if any(self.permissions.values()):
+                raise ValueError("Unsupported Redis templates cannot grant operations")
+            if self.token_env is not None:
+                raise ValueError("Redis templates must use passwordEnv, not tokenEnv")
+        elif self.password_env is not None:
+            raise ValueError("passwordEnv is only valid for Redis templates")
         if (
             self.provider_id in {"vault", "openbao"}
             and self.store_kind != KeyValueStoreKind.SECRET
@@ -281,6 +353,7 @@ class KeyValueStoreInstanceDTO(BaseModel):
     template_id: Optional[str] = Field(default=None, alias="templateId")
     consul: Optional[ConsulInstanceSettings] = None
     vault: Optional[VaultInstanceSettings] = None
+    redis: Optional[RedisInstanceSettings] = None
     paths: List[KeyValuePath]
     selected_path_id: Optional[UUID] = Field(default=None, alias="selectedPathId")
     operations: List[KeyValueOperation]
@@ -319,6 +392,7 @@ class KeyValueStoreInstanceCreate(BaseModel):
     )
     consul: Optional[ConsulInstanceSettings] = None
     vault: Optional[VaultInstanceSettings] = None
+    redis: Optional[RedisInstanceSettings] = None
     template_id: Optional[str] = Field(default=None, alias="templateId", max_length=128)
     credential: Optional[str] = Field(default=None, max_length=4096, repr=False)
     operations: Optional[List[KeyValueOperation]] = None
@@ -335,18 +409,33 @@ class KeyValueStoreInstanceCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_instance(self):
-        if self.provider_id not in {"consul", "vault", "openbao"}:
+        if self.provider_id not in {"consul", "vault", "openbao", "redis"}:
             raise ValueError("This provider is not implemented")
-        expected_settings = self.consul if self.provider_id == "consul" else self.vault
+        settings_by_provider = {
+            "consul": self.consul,
+            "vault": self.vault,
+            "openbao": self.vault,
+            "redis": self.redis,
+        }
+        expected_settings = settings_by_provider[self.provider_id]
         if bool(self.template_id) == (expected_settings is not None):
             raise ValueError("Provide either a shared template or provider settings")
         if not self.template_id and expected_settings is None:
             raise ValueError("Connection settings do not match the provider")
-        if (
-            self.provider_id == "consul"
-            and self.vault is not None
-            or self.provider_id in {"vault", "openbao"}
-            and self.consul is not None
+        provider_settings = {
+            "consul": self.consul,
+            "vault": self.vault,
+            "openbao": self.vault,
+            "redis": self.redis,
+        }
+        if any(
+            value is not None
+            for provider_id, value in provider_settings.items()
+            if provider_id != self.provider_id
+            and not (
+                self.provider_id in {"vault", "openbao"}
+                and provider_id in {"vault", "openbao"}
+            )
         ):
             raise ValueError("Connection settings do not match the provider")
         if (
@@ -354,6 +443,12 @@ class KeyValueStoreInstanceCreate(BaseModel):
             and self.store_kind != KeyValueStoreKind.SECRET
         ):
             raise ValueError("Vault-compatible stores must use the secret store kind")
+        if self.provider_id == "redis" and self.store_kind != KeyValueStoreKind.KV:
+            raise ValueError("Redis stores must use the key-value store kind")
+        if self.provider_id == "redis" and (
+            any(self.operations or []) or any(grant.operations for grant in self.grants)
+        ):
+            raise ValueError("Unsupported Redis stores cannot grant operations")
         if self.store_kind == KeyValueStoreKind.SECRET and not (
             self.template_id or self.credential
         ):
@@ -380,6 +475,7 @@ class KeyValueStoreInstanceUpdate(BaseModel):
     display_name: str = Field(alias="displayName", min_length=1, max_length=128)
     consul: Optional[ConsulInstanceSettings] = None
     vault: Optional[VaultInstanceSettings] = None
+    redis: Optional[RedisInstanceSettings] = None
     credential: Optional[str] = Field(default=None, max_length=4096, repr=False)
     replace_credential: bool = Field(default=False, alias="replaceCredential")
     clear_credential: bool = Field(default=False, alias="clearCredential")
@@ -418,7 +514,10 @@ class KeyValueStoreInstanceUpdate(BaseModel):
             and self.credential.strip()
         ):
             raise ValueError("Set replaceCredential to update the credential")
-        if self.consul is not None and self.vault is not None:
+        if (
+            sum(value is not None for value in (self.consul, self.vault, self.redis))
+            > 1
+        ):
             raise ValueError("Only one provider configuration can be updated")
         return self
 

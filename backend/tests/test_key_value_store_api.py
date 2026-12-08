@@ -16,6 +16,7 @@ from schemas.key_value_store import (
     KeyValueStoreCapabilities,
     KeyValueStoreInstanceDTO,
     KeyValueStoreKind,
+    RedisInstanceSettings,
     VaultInstanceSettings,
 )
 from services.key_value_store import KeyValueStoreError, decrypt_credential
@@ -57,18 +58,26 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
                 if instance.provider_id in {"vault", "openbao"}
                 else None
             ),
+            redis=(
+                RedisInstanceSettings.model_validate(instance.settings)
+                if instance.provider_id == "redis"
+                else None
+            ),
             paths=[KeyValuePath.model_validate(path) for path in instance.paths],
             selectedPathId=None,
-            operations=[KeyValueOperation.GET],
+            operations=(
+                [] if instance.provider_id == "redis" else [KeyValueOperation.GET]
+            ),
             grants={},
             capabilities=KeyValueStoreCapabilities(
-                storeKind=KeyValueStoreKind(instance.store_kind), get=True
+                storeKind=KeyValueStoreKind(instance.store_kind),
+                get=instance.provider_id != "redis",
             ),
             hasCredential=has_credential,
             isOwner=True,
             canManage=True,
-            supported=True,
-            available=True,
+            supported=instance.provider_id != "redis",
+            available=instance.provider_id != "redis",
         )
 
     async def test_validation_errors_redact_inputs_for_create_update_and_operations(
@@ -199,6 +208,157 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(response.json()["capabilities"]["get"])
         self.assertNotIn("credential", response.json())
         self.assertNotIn(credential, response.text)
+
+    async def test_redis_create_encrypts_password_and_has_no_supported_operations(self):
+        workspace_id = uuid4()
+        credential = "redis-password-do-not-return"
+        with (
+            patch.object(
+                config, "key_value_store_encryption_key", "test-key-for-encryption"
+            ),
+            patch("router.kv.require_workspace_access", new=AsyncMock()),
+            patch("router.kv.validate_provider_network") as validate_network,
+        ):
+            response = await self.client.post(
+                "/kv/instances",
+                json={
+                    "workspaceId": str(workspace_id),
+                    "providerId": "redis",
+                    "displayName": "Development Redis",
+                    "storeKind": "kv",
+                    "redis": {
+                        "host": "127.0.0.1",
+                        "port": 6379,
+                        "database": 2,
+                        "username": "yaata-user",
+                        "tls": False,
+                        "allowInsecureLoopback": True,
+                    },
+                    "credential": credential,
+                    "operations": [],
+                    "paths": [],
+                    "grants": [],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        stored = self.db.add.call_args.args[0]
+        self.assertEqual(stored.provider_id, "redis")
+        self.assertEqual(stored.store_kind, "kv")
+        self.assertEqual(stored.settings["host"], "127.0.0.1")
+        self.assertEqual(stored.settings["database"], 2)
+        self.assertEqual(stored.permissions[str(self.user.id)]["operations"], [])
+        self.assertNotEqual(stored.encrypted_credential, credential)
+        with patch.object(
+            config, "key_value_store_encryption_key", "test-key-for-encryption"
+        ):
+            self.assertEqual(
+                decrypt_credential(stored.encrypted_credential), credential
+            )
+        self.assertEqual(response.json()["redis"]["username"], "yaata-user")
+        self.assertFalse(response.json()["supported"])
+        self.assertFalse(response.json()["available"])
+        self.assertEqual(response.json()["operations"], [])
+        self.assertFalse(response.json()["capabilities"]["get"])
+        self.assertTrue(response.json()["hasCredential"])
+        self.assertNotIn(credential, response.text)
+        self.assertEqual(validate_network.call_count, 2)
+
+    async def test_redis_provider_is_listed_as_configurable_but_not_supported(self):
+        response = await self.client.get("/kv/providers")
+        self.assertEqual(response.status_code, 200, response.text)
+        redis_provider = next(
+            provider for provider in response.json() if provider["id"] == "redis"
+        )
+        self.assertFalse(redis_provider["supported"])
+
+    async def test_redis_update_keeps_credentials_and_changes_connection_settings(self):
+        instance_id = uuid4()
+        encrypted_credential = "encrypted-redis-password"
+        instance = SimpleNamespace(
+            id=instance_id,
+            owner_id=self.user.id,
+            workspace_id=uuid4(),
+            provider_id="redis",
+            store_kind="kv",
+            template_id=None,
+            permissions={str(self.user.id): {"operations": []}},
+            paths=[],
+            settings={"host": "192.0.2.10", "port": 6379, "database": 0},
+            encrypted_credential=encrypted_credential,
+            display_name="Old Redis",
+        )
+        with (
+            patch("router.kv._instance_or_404", new=AsyncMock(return_value=instance)),
+            patch("router.kv._require_manage_access", new=AsyncMock()),
+            patch("router.kv._template_for_instance", return_value=None),
+            patch("router.kv.validate_provider_network"),
+            patch("router.kv._validate_grants", new=AsyncMock(return_value={})),
+            patch(
+                "router.kv._instance_dto",
+                new=AsyncMock(
+                    side_effect=lambda item, user, db: self._instance_dto(item)
+                ),
+            ),
+            patch("router.kv.encrypt_credential", side_effect=AssertionError),
+        ):
+            response = await self.client.put(
+                f"/kv/instances/{instance_id}",
+                json={
+                    "displayName": "Updated Redis",
+                    "redis": {
+                        "host": "192.0.2.11",
+                        "port": 6380,
+                        "database": 3,
+                        "username": "updated-user",
+                        "tls": True,
+                    },
+                    "credential": "",
+                    "operations": [],
+                    "paths": [],
+                    "grants": [],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(instance.display_name, "Updated Redis")
+        self.assertEqual(instance.settings["host"], "192.0.2.11")
+        self.assertEqual(instance.settings["database"], 3)
+        self.assertEqual(instance.encrypted_credential, encrypted_credential)
+        self.assertFalse(response.json()["supported"])
+        self.assertEqual(response.json()["operations"], [])
+        self.assertNotIn(encrypted_credential, response.text)
+
+    async def test_redis_operation_is_rejected_before_adapter_creation(self):
+        instance_id = uuid4()
+        instance = SimpleNamespace(
+            id=instance_id,
+            owner_id=self.user.id,
+            workspace_id=uuid4(),
+            provider_id="redis",
+            store_kind="kv",
+            template_id=None,
+            permissions={str(self.user.id): {"operations": ["get"]}},
+            paths=[],
+            settings={"host": "192.0.2.10"},
+        )
+        with (
+            patch("router.kv._instance_or_404", new=AsyncMock(return_value=instance)),
+            patch("router.kv.require_workspace_access", new=AsyncMock()),
+            patch(
+                "router.kv.key_value_store_registry.create_adapter", new=AsyncMock()
+            ) as create_adapter,
+        ):
+            response = await self.client.post(
+                "/kv/operations",
+                json={
+                    "instanceId": str(instance_id),
+                    "operation": "get",
+                    "key": "feature/status",
+                },
+            )
+        self.assertEqual(response.status_code, 501, response.text)
+        create_adapter.assert_not_awaited()
 
     async def test_update_rejects_settings_for_a_different_provider_without_mutation(
         self,

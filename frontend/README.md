@@ -139,6 +139,27 @@ key_value_store_templates:
       timeoutSeconds: 3
 ```
 
+Redis connection settings can also be saved as a `kv` store, but Redis is **not supported for data operations yet**. Configure an IP-literal host covered by the same server allowlist, port, database index (`0`–`15`), optional ACL username, TLS (enabled by default), and timeout. Personal Redis passwords are encrypted at rest and never returned; a server template may use `passwordEnv` to reference a backend environment variable. Unencrypted Redis is accepted only for an explicitly enabled loopback address. No Redis connection is opened while the adapter is unavailable, so TLS certificate verification and broker compatibility have not yet been exercised; a future adapter must verify TLS certificates and hostnames before Redis can be marked supported.
+
+```yaml
+key_value_store_templates:
+  - id: shared-redis
+    providerId: redis
+    displayName: Shared Redis
+    storeKind: kv
+    workspaceId: 2bd2ff7e-bc30-43e0-8d23-fd15e3c7c75e
+    allowedUserIds:
+      - 12cdcb52-9011-4d16-b752-a22f8f2f25c1
+    passwordEnv: REDIS_PASSWORD
+    redis:
+      host: 10.20.2.15
+      port: 6379
+      database: 0
+      username: yaata
+      tls: true
+      timeoutSeconds: 3
+```
+
 Users can also create personal Consul connections directly in the workspace view. Tokens are encrypted with Fernet using a key derived from the configured server secret, never returned by API responses, and preserved when an edit leaves the credential field blank. For Consul `secret` stores, the default permissions are read and health only; enable writes/deletes only when required. Named paths and operation keys are relative UTF-8 paths, limited to 512 bytes, and reject absolute paths, URL/drive schemes, backslashes, control characters, traversal segments, and encoded separators or traversal syntax (including nested percent encoding). Paths are selected separately by each user. The backend checks instance existence, workspace membership, effective per-operation/template grants, and the selected path ID before contacting a provider; the connection health check also requires an explicit `health` grant.
 
 Personal HashiCorp Vault and OpenBao connections are also available as `secret` stores. Configure the HTTPS IP endpoint, KV mount, KV engine version (`1` or `2`), optional namespace, and a token; the token is encrypted and never returned. A server template can use `providerId: vault`, `storeKind: secret`, a `vault` settings block (`baseUrl`, `mount`, `kvVersion`, and `timeoutSeconds`), and a `tokenEnv` reference to a backend environment variable. The endpoint must be covered by the same server-side network allowlist. OpenBao uses the Vault-compatible KV HTTP routes; compatibility has been verified with both protocol tests and the local integration test described below.
@@ -153,9 +174,9 @@ The test starts only its own temporary development containers, publishes random 
 
 The shared authenticated API exposes `GET /kv/providers`, `GET /kv/templates?workspaceId=…`, `GET /kv/instances?workspaceId=…`, `POST /kv/instances`, `PUT`/`DELETE /kv/instances/{id}`, `PUT /kv/instances/{id}/selection`, `POST /kv/instances/{id}/test`, and the common data route `POST /kv/operations`. The backend checks workspace access, owner/grant permissions, template authorization, provider capabilities, and path membership on every operation. Provider responses are read with a 1 MiB raw-body limit even when `Content-Length` is absent; the client requests identity encoding and rejects compressed responses rather than risking decompression expansion. Values are limited to 512 KiB. Each backend process pools at most 100 HTTP connections (20 keep-alive) and limits each configured store to 10 concurrent operations; the operation timeout also covers waiting for that per-store limit. Provider operations are never automatically retried, because retrying a write after a timeout could duplicate a change. Connections close on backend shutdown. Provider errors map to fixed, redacted YAATA messages; logs omit keys, values, tokens, provider response bodies, and exception details. Pagination/listing remains disabled until a provider implements a bounded native listing contract.
 
-`GET /kv/providers` is the canonical provider catalog and lists the stable IDs known to the requirements. Its `supported` flag is true only for providers with a registered, tested backend adapter; the workspace UI additionally allows selection only for providers with an explicit frontend settings form. A provider newly registered by the backend remains visible as unsupported in the UI until that form and its validation are implemented. The UI also gates operations and optional version/CAS/binary settings using instance capabilities, while the backend rejects unsupported options even if a client submits them directly.
+`GET /kv/providers` is the canonical provider catalog and lists the stable IDs known to the requirements. Its `supported` flag is true only for providers with a registered, tested backend adapter; the workspace UI may also allow a provider with an explicit configuration form to save settings while it remains unsupported for operations. Redis is currently configuration-only, reports `supported: false`, and has no enabled capabilities. A provider newly registered by the backend remains visible as unsupported in the UI until its form and validation are implemented. The UI gates operations and optional version/CAS/binary settings using instance capabilities, while the backend rejects unsupported operations even if a client submits them directly.
 
-Implemented providers are HashiCorp Consul KV, HashiCorp Vault KV, and OpenBao KV. Consul supports `get`, `set`, `delete`, `exists`, health checks, UTF-8/Base64 values, and compare-and-set writes via `ModifyIndex`. Vault/OpenBao support KV v1 and v2 `get`, `set`, `delete`, `exists`, and health checks; KV v2 additionally supports versioned reads and CAS writes. Listing and TTL are not enabled. KV-v2 `delete` is a soft-delete of the current version and does not permanently destroy older versions; KV-v1 deletion follows that engine's native behavior. These adapters do not expose destroy/purge operations or content-type metadata. Provider names in the catalog marked unsupported are not usable: Redis, Valkey, Memcached, etcd, DynamoDB, RocksDB, LevelDB, AWS/Azure/Google secret stores, Infisical, Doppler, and Akeyless still require separate tested adapters.
+Implemented providers are HashiCorp Consul KV, HashiCorp Vault KV, and OpenBao KV. Consul supports `get`, `set`, `delete`, `exists`, health checks, UTF-8/Base64 values, and compare-and-set writes via `ModifyIndex`. Vault/OpenBao support KV v1 and v2 `get`, `set`, `delete`, `exists`, and health checks; KV v2 additionally supports versioned reads and CAS writes. Listing and TTL are not enabled. KV-v2 `delete` is a soft-delete of the current version and does not permanently destroy older versions; KV-v1 deletion follows that engine's native behavior. These adapters do not expose destroy/purge operations or content-type metadata. Redis connection configuration can be saved but cannot be tested or used for data operations until its adapter is implemented. Valkey, Memcached, etcd, DynamoDB, RocksDB, LevelDB, AWS/Azure/Google secret stores, Infisical, Doppler, and Akeyless remain unsupported and require separate tested adapters.
 
 ## Additional Resources
 

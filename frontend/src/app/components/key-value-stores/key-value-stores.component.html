@@ -116,13 +116,15 @@
                   <label class="block space-y-1">
                     <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.provider' | i18n }}</span>
                     <select name="providerId" [ngModel]="form.providerId" (ngModelChange)="onProviderChange($event)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
-                      @for (provider of supportedProviders(); track provider.id) {
+                      @for (provider of configurableProviders(); track provider.id) {
                         <option [value]="provider.id">{{ provider.displayName }}</option>
                       }
                     </select>
                   </label>
                   @if (form.providerId === 'vault' || form.providerId === 'openbao') {
                     <p class="self-end pb-2 text-xs text-slate-400">{{ 'keyValueStore.kind.secret' | i18n }}</p>
+                  } @else if (form.providerId === 'redis') {
+                    <p class="self-end pb-2 text-xs text-slate-400">{{ 'keyValueStore.kind.kv' | i18n }}</p>
                   } @else {
                     <label class="block space-y-1">
                       <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.kind' | i18n }}</span>
@@ -133,39 +135,69 @@
                     </label>
                   }
                 }
-                <label class="block space-y-1 sm:col-span-2">
-                  <span class="text-xs text-slate-300">{{ (form.providerId === 'consul' ? 'keyValueStore.fields.consulEndpoint' : 'keyValueStore.fields.endpoint') | i18n }}</span>
-                  <input name="baseUrl" [(ngModel)]="form.baseUrl" maxlength="256" required [placeholder]="form.providerId === 'consul' ? 'https://10.0.0.10:8501' : 'https://10.0.0.10:8200'" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500" />
-                </label>
+                @if (form.providerId === 'redis') {
+                  <label class="block space-y-1">
+                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.redisHost' | i18n }}</span>
+                    <input name="redisHost" [(ngModel)]="form.redisHost" maxlength="128" required placeholder="10.0.0.10" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500" />
+                  </label>
+                  <label class="block space-y-1">
+                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.redisPort' | i18n }}</span>
+                    <input name="redisPort" type="number" min="1" max="65535" step="1" required [(ngModel)]="form.redisPort" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500" />
+                  </label>
+                  <label class="block space-y-1">
+                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.redisDatabase' | i18n }}</span>
+                    <input name="redisDatabase" type="number" min="0" max="15" step="1" required [(ngModel)]="form.redisDatabase" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500" />
+                  </label>
+                  <label class="block space-y-1">
+                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.redisUsername' | i18n }}</span>
+                    <input name="redisUsername" [(ngModel)]="form.redisUsername" maxlength="128" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500" />
+                  </label>
+                  <label class="flex items-center gap-2 text-[11px] text-slate-400 sm:col-span-2">
+                    <input name="redisTls" type="checkbox" [(ngModel)]="form.redisTls" class="rounded border-slate-600 bg-slate-800 text-sky-500" />
+                    {{ 'keyValueStore.fields.redisTls' | i18n }}
+                  </label>
+                  @if (!form.redisTls) {
+                    <label class="flex items-center gap-2 text-[11px] text-amber-300 sm:col-span-2">
+                      <input name="allowInsecureLoopback" type="checkbox" [(ngModel)]="form.allowInsecureLoopback" class="rounded border-slate-600 bg-slate-800 text-sky-500" />
+                      {{ 'keyValueStore.fields.allowInsecureLoopback' | i18n }}
+                    </label>
+                  }
+                  <p role="status" class="rounded-lg border border-amber-800/70 bg-amber-950/30 p-3 text-xs text-amber-200 sm:col-span-2">{{ 'keyValueStore.redisUnsupported' | i18n }}</p>
+                } @else {
+                  <label class="block space-y-1 sm:col-span-2">
+                    <span class="text-xs text-slate-300">{{ (form.providerId === 'consul' ? 'keyValueStore.fields.consulEndpoint' : 'keyValueStore.fields.endpoint') | i18n }}</span>
+                    <input name="baseUrl" [(ngModel)]="form.baseUrl" maxlength="256" required [placeholder]="form.providerId === 'consul' ? 'https://10.0.0.10:8501' : 'https://10.0.0.10:8200'" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500" />
+                  </label>
+                  <label class="block space-y-1">
+                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.namespace' | i18n }}</span>
+                    <input name="namespace" [(ngModel)]="form.namespace" maxlength="128" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                  </label>
+                  @if (form.providerId === 'consul') {
+                    <label class="block space-y-1">
+                      <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.datacenter' | i18n }}</span>
+                      <input name="datacenter" [(ngModel)]="form.datacenter" maxlength="128" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                    </label>
+                  } @else {
+                    <label class="block space-y-1">
+                      <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.mount' | i18n }}</span>
+                      <input name="mount" [(ngModel)]="form.mount" maxlength="128" required class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                    </label>
+                    <label class="block space-y-1">
+                      <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.kvVersion' | i18n }}</span>
+                      <select name="kvVersion" [ngModel]="form.kvVersion" (ngModelChange)="form.kvVersion = $event" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+                        <option [ngValue]="1">KV v1</option>
+                        <option [ngValue]="2">KV v2</option>
+                      </select>
+                    </label>
+                  }
+                  <label class="flex items-center gap-2 text-[11px] text-slate-400 sm:col-span-2">
+                    <input name="allowHttpLoopback" type="checkbox" [(ngModel)]="form.allowHttpLoopback" class="rounded border-slate-600 bg-slate-800 text-sky-500" />
+                    {{ 'keyValueStore.fields.allowLoopbackHttp' | i18n }}
+                  </label>
+                }
                 <label class="block space-y-1">
                   <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.timeout' | i18n }}</span>
                   <input name="timeoutSeconds" type="number" min="0.1" max="10" step="0.1" required [(ngModel)]="form.timeoutSeconds" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500" />
-                </label>
-                <label class="block space-y-1">
-                  <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.namespace' | i18n }}</span>
-                  <input name="namespace" [(ngModel)]="form.namespace" maxlength="128" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
-                </label>
-                @if (form.providerId === 'consul') {
-                  <label class="block space-y-1">
-                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.datacenter' | i18n }}</span>
-                    <input name="datacenter" [(ngModel)]="form.datacenter" maxlength="128" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
-                  </label>
-                } @else {
-                  <label class="block space-y-1">
-                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.mount' | i18n }}</span>
-                    <input name="mount" [(ngModel)]="form.mount" maxlength="128" required class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
-                  </label>
-                  <label class="block space-y-1">
-                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.kvVersion' | i18n }}</span>
-                    <select name="kvVersion" [ngModel]="form.kvVersion" (ngModelChange)="form.kvVersion = $event" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
-                      <option [ngValue]="1">KV v1</option>
-                      <option [ngValue]="2">KV v2</option>
-                    </select>
-                  </label>
-                }
-                <label class="flex items-center gap-2 text-[11px] text-slate-400 sm:col-span-2">
-                  <input name="allowHttpLoopback" type="checkbox" [(ngModel)]="form.allowHttpLoopback" class="rounded border-slate-600 bg-slate-800 text-sky-500" />
-                  {{ 'keyValueStore.fields.allowLoopbackHttp' | i18n }}
                 </label>
               </div>
             } @else if (selectedTemplate(); as template) {
@@ -175,9 +207,9 @@
             }
 
             <label class="block space-y-1">
-              <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.credential' | i18n }}</span>
+              <span class="text-xs text-slate-300">{{ (form.providerId === 'redis' ? 'keyValueStore.fields.redisPassword' : 'keyValueStore.fields.credential') | i18n }}</span>
               <input name="credential" type="password" autocomplete="new-password" [(ngModel)]="form.credential" [required]="!editingInstanceId && !form.templateId && form.storeKind === 'secret'" maxlength="4096" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
-              <span class="block text-[10px] text-slate-500">{{ (editingInstanceId ? 'keyValueStore.fields.credentialKeep' : 'keyValueStore.fields.credentialHelp') | i18n }}</span>
+              <span class="block text-[10px] text-slate-500">{{ (form.providerId === 'redis' ? 'keyValueStore.fields.redisPasswordHelp' : editingInstanceId ? 'keyValueStore.fields.credentialKeep' : 'keyValueStore.fields.credentialHelp') | i18n }}</span>
             </label>
             @if (editingInstanceId && selectedInstance()?.hasCredential) {
               <label class="flex items-center gap-2 text-[11px] text-rose-300">
@@ -276,6 +308,9 @@
 
             @if (!instance.available) {
               <p role="status" class="rounded-lg border border-amber-800/70 bg-amber-950/30 p-3 text-xs text-amber-200">{{ 'keyValueStore.status.unavailableDetails' | i18n }}</p>
+            }
+            @if (instance.providerId === 'redis') {
+              <p role="status" class="rounded-lg border border-amber-800/70 bg-amber-950/30 p-3 text-xs text-amber-200">{{ 'keyValueStore.redisUnsupported' | i18n }}</p>
             }
             @if (connectionStatusKey(); as status) {
               <p role="status" class="rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-xs text-slate-300">{{ status | i18n }}</p>

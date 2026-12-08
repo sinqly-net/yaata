@@ -18,6 +18,7 @@ from schemas.key_value_store import (
     KeyValueStoreKind,
     KeyValueStoreTemplateConfig,
     KeyValuePath,
+    RedisInstanceSettings,
     VaultInstanceSettings,
     validate_relative_store_path,
 )
@@ -231,7 +232,36 @@ def decrypt_credential(value: Optional[str]) -> Optional[str]:
         ) from error
 
 
-def validate_provider_network(settings: ConsulInstanceSettings) -> None:
+def validate_provider_network(settings) -> None:
+    if isinstance(settings, RedisInstanceSettings):
+        address = ipaddress.ip_address(settings.host)
+        networks = [
+            ipaddress.ip_network(value)
+            for value in config.key_value_store_allowed_networks
+        ]
+        if (
+            address.is_unspecified
+            or address.is_multicast
+            or not any(
+                network.version == address.version and address in network
+                for network in networks
+            )
+        ):
+            raise KeyValueStoreError(
+                "forbidden",
+                "The configured provider address is not allowed by server policy.",
+                403,
+            )
+        if not settings.tls and not (
+            settings.allow_insecure_loopback and address.is_loopback
+        ):
+            raise KeyValueStoreError(
+                "forbidden",
+                "Unencrypted provider connections are allowed only for loopback.",
+                403,
+            )
+        return
+
     parsed = urlsplit(settings.base_url)
     address = ipaddress.ip_address(parsed.hostname)
     networks = [
@@ -349,6 +379,9 @@ class KeyValueStoreRegistry:
     def __init__(self):
         self._providers = {"consul", "vault", "openbao"}
         self._adapter_provider_ids = frozenset({"consul", "vault", "openbao"})
+        self._configurable_provider_ids = frozenset(
+            {"consul", "vault", "openbao", "redis"}
+        )
         self._client: Optional[httpx.AsyncClient] = None
         self._client_lock = asyncio.Lock()
         self._instance_limits: Dict[str, asyncio.Semaphore] = {}
@@ -357,6 +390,9 @@ class KeyValueStoreRegistry:
         return (
             provider_id in self._providers and provider_id in self._adapter_provider_ids
         )
+
+    def is_configurable(self, provider_id: str) -> bool:
+        return provider_id in self._configurable_provider_ids
 
     def capabilities_for(
         self,

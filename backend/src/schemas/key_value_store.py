@@ -27,6 +27,32 @@ class KeyValueEncoding(str, Enum):
     BASE64 = "base64"
 
 
+_ENCODED_PATH_DELIMITER_PATTERN = re.compile(r"%(?:00|25|2e|2f|5c)", re.IGNORECASE)
+_PATH_SCHEME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+
+
+def validate_relative_store_path(value: str, *, allow_empty: bool = False) -> str:
+    if not value and not allow_empty:
+        raise ValueError("Path cannot be empty")
+    if (
+        value.startswith("/")
+        or "\\" in value
+        or "\x00" in value
+        or any(ord(character) < 0x20 or ord(character) == 0x7F for character in value)
+        or _PATH_SCHEME_PATTERN.match(value.lstrip())
+        or _ENCODED_PATH_DELIMITER_PATTERN.search(value)
+        or any(segment in {".", ".."} for segment in value.split("/"))
+    ):
+        raise ValueError("Path must be relative and cannot contain traversal syntax")
+    try:
+        encoded_length = len(value.encode("utf-8"))
+    except UnicodeEncodeError as error:
+        raise ValueError("Path must be valid UTF-8") from error
+    if encoded_length > 512:
+        raise ValueError("Path exceeds the 512-byte limit")
+    return value
+
+
 class KeyValuePath(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
@@ -47,12 +73,8 @@ class KeyValuePath(BaseModel):
     def validate_base_path(cls, value: str) -> str:
         if value.startswith("/") or "\\" in value:
             raise ValueError("Path must be relative and use forward slashes")
-        value = value.strip("/")
-        if "\x00" in value or any(
-            segment in {".", ".."} for segment in value.split("/")
-        ):
-            raise ValueError("Path cannot contain traversal segments")
-        return value
+        value = value.rstrip("/")
+        return validate_relative_store_path(value, allow_empty=True)
 
 
 class ConsulInstanceSettings(BaseModel):
@@ -428,15 +450,13 @@ class KeyValueOperationOptions(BaseModel):
     @field_validator("prefix")
     @classmethod
     def validate_prefix(cls, value: Optional[str]) -> Optional[str]:
-        if value is not None and (
-            value.startswith("/")
-            or "\x00" in value
-            or any(segment in {".", ".."} for segment in value.split("/"))
-            or len(value.encode("utf-8")) > 512
-        ):
-            raise ValueError(
-                "Prefix must be a relative path inside the selected store path"
-            )
+        if value is not None:
+            try:
+                validate_relative_store_path(value, allow_empty=True)
+            except ValueError as error:
+                raise ValueError(
+                    "Prefix must be a relative path inside the selected store path"
+                ) from error
         return value
 
 
@@ -455,13 +475,10 @@ class KeyValueOperationRequest(BaseModel):
     def validate_key(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
             return None
-        if not value or value.startswith("/") or "\x00" in value:
-            raise ValueError("Key must be a non-empty relative UTF-8 string")
-        if any(segment in {".", ".."} for segment in value.split("/")):
-            raise ValueError("Key cannot contain relative path segments")
-        if len(value.encode("utf-8")) > 512:
-            raise ValueError("Key exceeds the 512-byte limit")
-        return value
+        try:
+            return validate_relative_store_path(value)
+        except ValueError as error:
+            raise ValueError("Key must be a safe relative UTF-8 path") from error
 
     @model_validator(mode="after")
     def validate_operation(self):

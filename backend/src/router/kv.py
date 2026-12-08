@@ -663,11 +663,21 @@ async def update_path_selection(
 ):
     instance = await _instance_or_404(instance_id, db)
     await require_workspace_access(instance.workspace_id, user.id, db)
-    operations, owner, _ = operation_permissions(instance, user.id)
-    if not owner and not operations:
+    try:
+        operations, _, _, _ = _effective_operations(instance, user.id)
+    except KeyValueStoreError as error:
+        raise _http_error(error) from error
+    if not operations:
         raise HTTPException(status_code=403, detail="Store access is not authorized")
 
-    paths = [KeyValuePath.model_validate(path) for path in instance.paths]
+    try:
+        paths = [KeyValuePath.model_validate(path) for path in instance.paths]
+    except (TypeError, ValueError) as error:
+        raise _http_error(
+            KeyValueStoreError(
+                "configuration_required", "The configured store paths are invalid.", 409
+            )
+        ) from error
     path_ids = {path.id for path in paths}
     if data.selected_path_id is not None and data.selected_path_id not in path_ids:
         raise HTTPException(status_code=404, detail="Store path was not found")
@@ -711,7 +721,7 @@ async def test_store_connection(
         operations, owner, _, _ = _effective_operations(instance, user.id)
     except KeyValueStoreError as error:
         raise _http_error(error) from error
-    if not owner and KeyValueOperation.HEALTH not in operations:
+    if KeyValueOperation.HEALTH not in operations:
         raise HTTPException(
             status_code=403, detail="Store health check is not authorized"
         )

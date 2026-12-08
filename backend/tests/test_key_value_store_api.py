@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 
 from config import config
@@ -303,6 +303,196 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(instance.display_name, "Updated")
         self.assertTrue(response.json()["hasCredential"])
         self.assertNotIn("credential", response.json())
+
+    async def test_path_selection_respects_effective_template_operations(self):
+        instance_id = uuid4()
+        path_id = uuid4()
+        instance = SimpleNamespace(
+            id=instance_id,
+            owner_id=uuid4(),
+            workspace_id=uuid4(),
+            template_id="shared-template",
+            permissions={str(self.user.id): {"operations": ["get"]}},
+            paths=[{"id": str(path_id), "name": "restricted", "basePath": "safe"}],
+        )
+
+        with (
+            patch("router.kv._instance_or_404", new=AsyncMock(return_value=instance)),
+            patch("router.kv.require_workspace_access", new=AsyncMock()),
+            patch(
+                "router.kv._effective_operations", return_value=([], False, False, None)
+            ),
+        ):
+            response = await self.client.put(
+                f"/kv/instances/{instance_id}/selection",
+                json={"selectedPathId": str(path_id)},
+            )
+
+        self.assertEqual(response.status_code, 403, response.text)
+        self.db.commit.assert_not_awaited()
+
+    async def test_path_scoped_operation_rejects_an_unselected_path_before_adapter(
+        self,
+    ):
+        instance_id = uuid4()
+        path_id = uuid4()
+        instance = SimpleNamespace(
+            id=instance_id,
+            owner_id=self.user.id,
+            workspace_id=uuid4(),
+            provider_id="consul",
+            store_kind="kv",
+            template_id=None,
+            permissions={str(self.user.id): {"operations": ["get"]}},
+            paths=[{"id": str(path_id), "name": "development", "basePath": "team"}],
+        )
+
+        with (
+            patch("router.kv._instance_or_404", new=AsyncMock(return_value=instance)),
+            patch("router.kv.require_workspace_access", new=AsyncMock()),
+            patch(
+                "router.kv.key_value_store_registry.create_adapter", new=AsyncMock()
+            ) as create_adapter,
+        ):
+            response = await self.client.post(
+                "/kv/operations",
+                json={
+                    "instanceId": str(instance_id),
+                    "pathId": str(path_id),
+                    "operation": "get",
+                    "key": "service/url",
+                },
+            )
+
+        self.assertEqual(response.status_code, 400, response.text)
+        create_adapter.assert_not_awaited()
+
+    async def test_operation_rejects_missing_workspace_access_before_provider_call(
+        self,
+    ):
+        instance_id = uuid4()
+        instance = SimpleNamespace(
+            id=instance_id,
+            owner_id=self.user.id,
+            workspace_id=uuid4(),
+            provider_id="consul",
+            store_kind="kv",
+            template_id=None,
+            permissions={str(self.user.id): {"operations": ["get"]}},
+            paths=[],
+        )
+
+        with (
+            patch("router.kv._instance_or_404", new=AsyncMock(return_value=instance)),
+            patch(
+                "router.kv.require_workspace_access",
+                new=AsyncMock(side_effect=HTTPException(status_code=403)),
+            ),
+            patch(
+                "router.kv.key_value_store_registry.create_adapter", new=AsyncMock()
+            ) as create_adapter,
+        ):
+            response = await self.client.post(
+                "/kv/operations",
+                json={
+                    "instanceId": str(instance_id),
+                    "operation": "get",
+                    "key": "service/url",
+                },
+            )
+
+        self.assertEqual(response.status_code, 403, response.text)
+        create_adapter.assert_not_awaited()
+
+    async def test_operation_rejects_ungranted_operation_before_provider_call(self):
+        instance_id = uuid4()
+        instance = SimpleNamespace(
+            id=instance_id,
+            owner_id=uuid4(),
+            workspace_id=uuid4(),
+            provider_id="consul",
+            store_kind="kv",
+            template_id=None,
+            permissions={str(self.user.id): {"operations": ["get"]}},
+            paths=[],
+        )
+
+        with (
+            patch("router.kv._instance_or_404", new=AsyncMock(return_value=instance)),
+            patch("router.kv.require_workspace_access", new=AsyncMock()),
+            patch(
+                "router.kv.key_value_store_registry.create_adapter", new=AsyncMock()
+            ) as create_adapter,
+        ):
+            response = await self.client.post(
+                "/kv/operations",
+                json={
+                    "instanceId": str(instance_id),
+                    "operation": "set",
+                    "key": "service/url",
+                    "value": "https://service.example",
+                },
+            )
+
+        self.assertEqual(response.status_code, 403, response.text)
+        create_adapter.assert_not_awaited()
+
+    async def test_operation_rejects_unknown_instance_before_provider_call(self):
+        instance_id = uuid4()
+
+        with patch(
+            "router.kv.key_value_store_registry.create_adapter", new=AsyncMock()
+        ) as create_adapter:
+            response = await self.client.post(
+                "/kv/operations",
+                json={
+                    "instanceId": str(instance_id),
+                    "operation": "get",
+                    "key": "service/url",
+                },
+            )
+
+        self.assertEqual(response.status_code, 404, response.text)
+        create_adapter.assert_not_awaited()
+
+    async def test_health_operation_requires_an_explicit_health_grant_for_owner(self):
+        instance_id = uuid4()
+        instance = SimpleNamespace(
+            id=instance_id,
+            owner_id=self.user.id,
+            workspace_id=uuid4(),
+            provider_id="consul",
+            store_kind="kv",
+            template_id=None,
+            permissions={str(self.user.id): {"operations": ["get"]}},
+            paths=[],
+        )
+        adapter = SimpleNamespace(
+            health=AsyncMock(return_value=SimpleNamespace(healthy=True))
+        )
+
+        with (
+            patch("router.kv._instance_or_404", new=AsyncMock(return_value=instance)),
+            patch("router.kv.require_workspace_access", new=AsyncMock()),
+            patch(
+                "router.kv._connection",
+                new=AsyncMock(
+                    return_value=(
+                        ConsulInstanceSettings(baseUrl="https://192.0.2.10:8501"),
+                        None,
+                    )
+                ),
+            ),
+            patch(
+                "router.kv.key_value_store_registry.create_adapter",
+                new=AsyncMock(return_value=adapter),
+            ) as create_adapter,
+        ):
+            response = await self.client.post(f"/kv/instances/{instance_id}/test")
+
+        self.assertEqual(response.status_code, 403, response.text)
+        create_adapter.assert_not_awaited()
+        adapter.health.assert_not_awaited()
 
 
 if __name__ == "__main__":

@@ -97,6 +97,21 @@ class KeyValueStoreSecurityTests(unittest.TestCase):
         with self.assertRaises(KeyValueStoreError):
             resolve_scoped_key(paths, path_id, "../../secrets")
 
+    def test_path_resolution_validates_keys_even_without_configured_paths(self):
+        for key in (
+            "apps/%2e%2e/secrets",
+            "apps/%252e%252e/secrets",
+            "apps%2fsecrets",
+            "https://provider.example/secrets",
+            "C:/secrets",
+            r"C:\secrets",
+            r"apps\secrets",
+        ):
+            with self.subTest(key=key), self.assertRaises(KeyValueStoreError):
+                resolve_scoped_key([], None, key)
+
+        self.assertEqual(resolve_scoped_key([], None, "teams/東京"), "teams/東京")
+
     def test_model_foreign_keys_and_per_user_path_selection_are_persistent(self):
         foreign_key = next(
             iter(KeyValueStoreInstance.__table__.c.owner_id.foreign_keys)

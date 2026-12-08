@@ -19,6 +19,7 @@ from schemas.key_value_store import (
     KeyValueStoreTemplateConfig,
     KeyValuePath,
     VaultInstanceSettings,
+    validate_relative_store_path,
 )
 
 
@@ -159,7 +160,21 @@ def template_permissions(
 def resolve_scoped_key(
     paths, path_id: Optional[UUID], key: Optional[str]
 ) -> Optional[str]:
-    parsed_paths = [KeyValuePath.model_validate(path) for path in paths]
+    try:
+        parsed_paths = [KeyValuePath.model_validate(path) for path in paths]
+    except (TypeError, ValueError) as error:
+        raise KeyValueStoreError(
+            "configuration_required", "The configured store paths are invalid.", 409
+        ) from error
+
+    if key is not None:
+        try:
+            validate_relative_store_path(key)
+        except ValueError as error:
+            raise KeyValueStoreError(
+                "invalid_request", "The key must be a safe relative path.", 400
+            ) from error
+
     if not parsed_paths:
         if path_id is not None:
             raise KeyValueStoreError(
@@ -178,16 +193,12 @@ def resolve_scoped_key(
     if key is None:
         return None
     resolved_key = f"{path.base_path}/{key}" if path.base_path else key
-    if (
-        not resolved_key
-        or resolved_key.startswith("/")
-        or "\x00" in resolved_key
-        or any(segment in {".", ".."} for segment in resolved_key.split("/"))
-        or len(resolved_key.encode("utf-8")) > 512
-    ):
+    try:
+        validate_relative_store_path(resolved_key)
+    except ValueError as error:
         raise KeyValueStoreError(
             "invalid_request", "The key escapes the selected store path.", 400
-        )
+        ) from error
     return resolved_key
 
 

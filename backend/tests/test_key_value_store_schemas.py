@@ -49,6 +49,23 @@ class KeyValueStoreSchemaTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValidationError):
                 KeyValuePath(id=uuid4(), name="unsafe", basePath=value)
 
+    def test_paths_reject_encoded_delimiters_urls_and_windows_paths(self):
+        invalid_values = (
+            "apps/%2e%2e/secrets",
+            "apps/%252e%252e/secrets",
+            "apps%2fsecrets",
+            "https://provider.example/secrets",
+            "C:/secrets",
+            r"C:\secrets",
+            r"apps\secrets",
+        )
+        for value in invalid_values:
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                KeyValuePath(id=uuid4(), name="unsafe", basePath=value)
+
+        path = KeyValuePath(id=uuid4(), name="unicode", basePath="teams/東京")
+        self.assertEqual(path.base_path, "teams/東京")
+
     def test_operations_reject_missing_or_traversal_keys(self):
         instance_id = uuid4()
         with self.assertRaises(ValidationError):
@@ -58,6 +75,27 @@ class KeyValueStoreSchemaTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValidationError):
                 KeyValueOperationRequest(
                     instanceId=instance_id, operation="get", key=key
+                )
+
+    def test_operations_reject_encoded_delimiters_urls_and_windows_paths(self):
+        for key in (
+            "apps/%2e%2e/secrets",
+            "apps/%252e%252e/secrets",
+            "apps%2fsecrets",
+            "https://provider.example/secrets",
+            "C:/secrets",
+            r"C:\secrets",
+            r"apps\secrets",
+        ):
+            with self.subTest(key=key), self.assertRaises(ValidationError):
+                KeyValueOperationRequest(instanceId=uuid4(), operation="get", key=key)
+
+        for prefix in ("apps/%2e%2e/secrets", "apps%2fsecrets", r"apps\secrets"):
+            with self.subTest(prefix=prefix), self.assertRaises(ValidationError):
+                KeyValueOperationRequest(
+                    instanceId=uuid4(),
+                    operation="list",
+                    options={"prefix": prefix},
                 )
 
     def test_provider_is_selected_only_from_supported_server_adapter(self):

@@ -357,6 +357,13 @@
                     <option value="base64" [disabled]="!instance.capabilities.binaryValues">Base64</option>
                   </select>
                 </label>
+                @if (instance.capabilities.ttl) {
+                  <label class="block space-y-1">
+                    <span class="text-xs text-slate-300">{{ 'keyValueStore.fields.ttlSeconds' | i18n }}</span>
+                    <input type="number" min="1" max="31536000" step="1" [ngModel]="ttlSeconds()" (ngModelChange)="ttlSeconds.set($event)" [disabled]="!instance.available" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                    <span class="block text-[10px] text-slate-500">{{ 'keyValueStore.fields.ttlHelp' | i18n }}</span>
+                  </label>
+                }
               @if (instance.capabilities.conditionalWrite) {
                 <label class="block space-y-1">
                   <span class="text-xs text-slate-300">{{ (instance.providerId === 'consul' ? 'keyValueStore.fields.ifVersion' : 'keyValueStore.fields.vaultIfVersion') | i18n }}</span>

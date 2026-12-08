@@ -19,6 +19,8 @@ from services.redis_key_value_store import (
 class FakeRedis:
     def __init__(self):
         self.values = {}
+        self.expiries = {}
+        self.set_calls = []
         self.scans = []
         self.scan_calls = []
         self.closed = False
@@ -26,8 +28,13 @@ class FakeRedis:
     async def get(self, key):
         return self.values.get(key)
 
-    async def set(self, key, value):
+    async def set(self, key, value, **kwargs):
         self.values[key] = value
+        self.set_calls.append((key, value, kwargs))
+        if "ex" in kwargs:
+            self.expiries[key] = kwargs["ex"]
+        else:
+            self.expiries.pop(key, None)
         return True
 
     async def delete(self, key):
@@ -77,7 +84,7 @@ class RedisKeyValueStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(capabilities.list)
         self.assertTrue(capabilities.health)
         self.assertTrue(capabilities.binary_values)
-        self.assertFalse(capabilities.ttl)
+        self.assertTrue(capabilities.ttl)
         self.assertFalse(capabilities.conditional_write)
 
     async def test_registry_constructs_the_fixed_redis_adapter(self):
@@ -116,6 +123,26 @@ class RedisKeyValueStoreTests(unittest.IsolatedAsyncioTestCase):
             (await self.adapter.get("app/binary", binary)).value,
             base64.b64encode(payload).decode(),
         )
+
+    async def test_set_uses_native_expiration_and_clears_previous_expiry_when_omitted(
+        self,
+    ):
+        ttl = KeyValueOperationOptions(ttlSeconds=60)
+        await self.adapter.set("app/ephemeral", "temporary", ttl)
+        self.assertEqual(
+            self.client.set_calls[-1],
+            ("app/ephemeral", b"temporary", {"ex": 60}),
+        )
+        self.assertEqual(self.client.expiries["app/ephemeral"], 60)
+
+        await self.adapter.set(
+            "app/ephemeral", "persistent", KeyValueOperationOptions()
+        )
+        self.assertEqual(
+            self.client.set_calls[-1],
+            ("app/ephemeral", b"persistent", {}),
+        )
+        self.assertNotIn("app/ephemeral", self.client.expiries)
 
     async def test_scan_pages_preserve_overflow_and_bind_cursors_to_scope(self):
         self.client.scans = [

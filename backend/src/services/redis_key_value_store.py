@@ -158,7 +158,7 @@ class RedisKeyValueStoreAdapter:
             exists=True,
             list=True,
             health=True,
-            ttl=False,
+            ttl=True,
             versions=False,
             conditionalWrite=False,
             binaryValues=True,
@@ -249,6 +249,13 @@ class RedisKeyValueStoreAdapter:
         )
 
     async def set(self, key: str, value: str, options) -> KeyValueOperationResult:
+        ttl_seconds = options.ttl_seconds
+        if ttl_seconds is not None and (
+            type(ttl_seconds) is not int or not 1 <= ttl_seconds <= 31_536_000
+        ):
+            raise KeyValueStoreError(
+                "invalid_request", "The expiration time is invalid.", 400
+            )
         if options.encoding == KeyValueEncoding.BASE64:
             try:
                 content = base64.b64decode(value, validate=True)
@@ -262,7 +269,8 @@ class RedisKeyValueStoreAdapter:
             raise KeyValueStoreError(
                 "value_too_large", "The value exceeds the configured limit.", 413
             )
-        stored = await self._command("set", key, content)
+        set_options = {"ex": ttl_seconds} if ttl_seconds is not None else {}
+        stored = await self._command("set", key, content, **set_options)
         return KeyValueOperationResult(found=bool(stored))
 
     async def delete(self, key: str, options) -> KeyValueOperationResult:

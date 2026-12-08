@@ -188,7 +188,7 @@ class KeyValueStoreContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(redis_capabilities.exists)
         self.assertTrue(redis_capabilities.list)
         self.assertTrue(redis_capabilities.health)
-        self.assertFalse(redis_capabilities.ttl)
+        self.assertTrue(redis_capabilities.ttl)
         self.assertFalse(redis_capabilities.conditional_write)
         with self.assertRaises(KeyValueStoreError):
             await registry.create_adapter("redis", self._settings("consul", None), None)

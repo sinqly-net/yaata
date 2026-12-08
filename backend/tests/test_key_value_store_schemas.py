@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from schemas.key_value_store import (
     ConsulInstanceSettings,
     KeyValueOperation,
+    KeyValueOperationOptions,
     KeyValueOperationRequest,
     KeyValuePath,
     KeyValueStoreInstanceCreate,
@@ -17,6 +18,16 @@ from schemas.key_value_store import (
 
 
 class KeyValueStoreSchemaTests(unittest.TestCase):
+    def test_ttl_seconds_requires_a_positive_integer_within_one_year(self):
+        self.assertEqual(KeyValueOperationOptions(ttlSeconds=1).ttl_seconds, 1)
+        self.assertEqual(
+            KeyValueOperationOptions(ttlSeconds=31_536_000).ttl_seconds,
+            31_536_000,
+        )
+        for value in (0, -1, 31_536_001, 1.5, True):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                KeyValueOperationOptions(ttlSeconds=value)
+
     def test_loopback_http_requires_explicit_opt_in(self):
         with self.assertRaises(ValidationError):
             ConsulInstanceSettings(baseUrl="http://127.0.0.1:8500")

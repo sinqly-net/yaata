@@ -313,12 +313,14 @@ describe('KeyValueStoresComponent', () => {
         conditionalWrite: false,
         versions: false,
         binaryValues: false,
+        ttl: false,
       },
     };
     component.selectInstance(limitedInstance);
     component.storeKey.set('health/status');
     component.readVersion.set('7');
     component.ifVersion.set('8');
+    component.ttlSeconds.set(60);
     component.encoding.set('base64');
 
     component.execute('get');
@@ -329,6 +331,70 @@ describe('KeyValueStoresComponent', () => {
       {encoding: 'utf8'},
     ]);
     expect(component.canConfigureOperation('list')).toBe(false);
+  });
+
+  it('sends an optional TTL only for a Redis SET and validates its bounds', () => {
+    const component = fixture.componentInstance as any;
+    const redisInstance = {
+      ...storeInstance,
+      providerId: 'redis',
+      capabilities: {...storeInstance.capabilities, ttl: true, conditionalWrite: false},
+    };
+    component.selectInstance(redisInstance);
+    component.storeKey.set('cache/item');
+    component.ttlSeconds.set(90);
+
+    component.execute('set');
+
+    expect(storeService.execute).toHaveBeenLastCalledWith(expect.objectContaining({
+      operation: 'set',
+      options: {encoding: 'utf8', ttlSeconds: 90},
+    }));
+
+    component.ttlSeconds.set(31_536_001);
+    component.execute('set');
+    expect(component.operationErrorKey()).toBe('keyValueStore.errors.ttlInvalid');
+    expect(storeService.execute).toHaveBeenCalledTimes(1);
+
+    component.ttlSeconds.set(30);
+    component.execute('get');
+    expect(storeService.execute).toHaveBeenLastCalledWith(expect.objectContaining({
+      operation: 'get',
+      options: {encoding: 'utf8'},
+    }));
+  });
+
+  it('does not send an unset TTL option for Redis SET', () => {
+    const component = fixture.componentInstance as any;
+    const redisInstance = {
+      ...storeInstance,
+      providerId: 'redis',
+      capabilities: {...storeInstance.capabilities, ttl: true},
+    };
+    component.selectInstance(redisInstance);
+    component.storeKey.set('cache/item');
+
+    component.execute('set');
+
+    expect(storeService.execute).toHaveBeenLastCalledWith(expect.objectContaining({
+      operation: 'set',
+      options: {encoding: 'utf8'},
+    }));
+  });
+
+  it('clears the TTL input when switching to another store', () => {
+    const component = fixture.componentInstance as any;
+    const redisInstance = {
+      ...storeInstance,
+      providerId: 'redis',
+      capabilities: {...storeInstance.capabilities, ttl: true},
+    };
+    component.selectInstance(redisInstance);
+    component.ttlSeconds.set(120);
+
+    component.selectInstance(storeInstance);
+
+    expect(component.ttlSeconds()).toBeNull();
   });
 
   it('creates a personal connection with its operation and path configuration', () => {

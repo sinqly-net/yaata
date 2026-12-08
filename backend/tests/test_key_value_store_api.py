@@ -663,6 +663,77 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 403, response.text)
         create_adapter.assert_not_awaited()
 
+    async def test_redis_set_passes_ttl_and_keeps_cas_disabled(self):
+        instance_id = uuid4()
+        settings = RedisInstanceSettings(
+            host="127.0.0.1", tls=False, allowInsecureLoopback=True
+        )
+        instance = SimpleNamespace(
+            id=instance_id,
+            owner_id=self.user.id,
+            workspace_id=uuid4(),
+            provider_id="redis",
+            store_kind="kv",
+            template_id=None,
+            permissions={str(self.user.id): {"operations": ["get", "set"]}},
+            paths=[],
+            settings=settings.model_dump(mode="json", by_alias=True),
+        )
+        adapter = SimpleNamespace(
+            set=AsyncMock(return_value=KeyValueOperationResult(found=True)),
+            aclose=AsyncMock(),
+        )
+
+        with (
+            patch("router.kv._instance_or_404", new=AsyncMock(return_value=instance)),
+            patch("router.kv.require_workspace_access", new=AsyncMock()),
+            patch(
+                "router.kv._connection", new=AsyncMock(return_value=(settings, None))
+            ),
+            patch(
+                "router.kv.key_value_store_registry.create_adapter",
+                new=AsyncMock(return_value=adapter),
+            ) as create_adapter,
+        ):
+            response = await self.client.post(
+                "/kv/operations",
+                json={
+                    "instanceId": str(instance_id),
+                    "operation": "set",
+                    "key": "temporary/value",
+                    "value": "temporary",
+                    "options": {"ttlSeconds": 90},
+                },
+            )
+            cas_response = await self.client.post(
+                "/kv/operations",
+                json={
+                    "instanceId": str(instance_id),
+                    "operation": "set",
+                    "key": "temporary/value",
+                    "value": "updated",
+                    "options": {"ifVersion": "1"},
+                },
+            )
+            wrong_operation_response = await self.client.post(
+                "/kv/operations",
+                json={
+                    "instanceId": str(instance_id),
+                    "operation": "get",
+                    "key": "temporary/value",
+                    "options": {"ttlSeconds": 90},
+                },
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["result"]["found"], True)
+        self.assertEqual(adapter.set.await_args.args[2].ttl_seconds, 90)
+        self.assertEqual(cas_response.status_code, 501, cas_response.text)
+        self.assertEqual(
+            wrong_operation_response.status_code, 501, wrong_operation_response.text
+        )
+        self.assertEqual(create_adapter.await_count, 1)
+
     async def test_operation_rejects_unknown_instance_before_provider_call(self):
         instance_id = uuid4()
 

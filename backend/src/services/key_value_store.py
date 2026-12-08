@@ -496,7 +496,7 @@ class KeyValueStoreRegistry:
                 exists=True,
                 list=True,
                 health=True,
-                ttl=False,
+                ttl=True,
                 versions=False,
                 conditionalWrite=False,
                 binaryValues=True,

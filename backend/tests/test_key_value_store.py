@@ -78,7 +78,7 @@ class KeyValueStoreSecurityTests(unittest.TestCase):
         )
         self.assertTrue(capabilities.get)
         self.assertTrue(capabilities.list)
-        self.assertFalse(capabilities.ttl)
+        self.assertTrue(capabilities.ttl)
 
     def test_permissions_are_instance_and_user_specific(self):
         owner_id = uuid4()

@@ -530,7 +530,7 @@ class KeyValueOperationOptions(BaseModel):
         default=None, alias="ifVersion", max_length=20, pattern=r"^[0-9]+$"
     )
     ttl_seconds: Optional[int] = Field(
-        default=None, alias="ttlSeconds", gt=0, le=31536000
+        default=None, alias="ttlSeconds", strict=True, gt=0, le=31536000
     )
     content_type: Optional[str] = Field(
         default=None, alias="contentType", max_length=128

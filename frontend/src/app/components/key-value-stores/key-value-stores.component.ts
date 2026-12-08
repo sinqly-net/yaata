@@ -90,6 +90,7 @@ export class KeyValueStoresComponent {
   protected readonly encoding = signal<KeyValueEncoding>('utf8');
   protected readonly ifVersion = signal('');
   protected readonly readVersion = signal('');
+  protected readonly ttlSeconds = signal<number | null>(null);
   protected readonly supportedOperations = supportedOperations;
   protected form: StoreForm = this.emptyForm();
   protected editingInstanceId: UUID | null = null;
@@ -574,6 +575,7 @@ export class KeyValueStoresComponent {
     this.listCursor.set(null);
     this.readVersion.set('');
     this.ifVersion.set('');
+    this.ttlSeconds.set(null);
     this.operationErrorKey.set(null);
     this.connectionStatusKey.set(null);
     this.isFormOpen.set(false);
@@ -656,6 +658,15 @@ export class KeyValueStoresComponent {
         return;
       }
     }
+    const ttlSeconds = operation === 'set' && instance.capabilities.ttl
+      ? this.ttlSeconds()
+      : null;
+    if (ttlSeconds !== null && (
+      !Number.isInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 31_536_000
+    )) {
+      this.operationErrorKey.set('keyValueStore.errors.ttlInvalid');
+      return;
+    }
     const cursor = operation === 'list' ? this.listCursor() : null;
     this.isExecuting.set(true);
     this.operationErrorKey.set(null);
@@ -679,6 +690,7 @@ export class KeyValueStoresComponent {
         ...(operation === 'set' && instance.capabilities.conditionalWrite && this.ifVersion().trim()
           ? {ifVersion: this.ifVersion().trim()}
           : {}),
+        ...(ttlSeconds !== null ? {ttlSeconds} : {}),
       },
     }).subscribe({
       next: result => {

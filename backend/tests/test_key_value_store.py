@@ -278,8 +278,49 @@ class ConsulAdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.exception.code, "timeout")
         self.assertNotIn("sensitive network detail", str(error.exception))
 
+    async def test_redirect_to_another_target_is_not_followed(self):
+        requested_urls = []
+
+        async def handler(request):
+            requested_urls.append(str(request.url))
+            return httpx.Response(
+                302,
+                headers={"Location": "https://169.254.169.254/latest/meta-data"},
+            )
+
+        adapter = ConsulKeyValueStoreAdapter(
+            self.settings, transport=httpx.MockTransport(handler)
+        )
+
+        with self.assertRaises(KeyValueStoreError) as error:
+            await adapter.get("app/key", KeyValueOperationOptions())
+
+        self.assertEqual(error.exception.code, "provider_unavailable")
+        self.assertEqual(requested_urls, ["https://192.0.2.10:8501/v1/kv/app/key"])
+
 
 class KeyValueRouterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_registry_http_client_enforces_tls_and_disables_proxy_and_redirects(
+        self,
+    ):
+        registry = KeyValueStoreRegistry()
+        client = SimpleNamespace(is_closed=False)
+        settings = self.settings()
+
+        with (
+            patch("services.key_value_store.validate_provider_network") as validate,
+            patch(
+                "services.key_value_store.httpx.AsyncClient", return_value=client
+            ) as client_factory,
+        ):
+            await registry.create_adapter("consul", settings, token=None)
+
+        validate.assert_called_once_with(settings)
+        client_factory.assert_called_once()
+        self.assertTrue(client_factory.call_args.kwargs["verify"])
+        self.assertFalse(client_factory.call_args.kwargs["trust_env"])
+        self.assertFalse(client_factory.call_args.kwargs["follow_redirects"])
+
     async def test_provider_catalog_is_complete_and_matches_the_adapter_registry(self):
         providers = await list_store_providers()
         self.assertEqual(len(providers), 16)

@@ -162,7 +162,7 @@
                       {{ 'keyValueStore.fields.allowInsecureLoopback' | i18n }}
                     </label>
                   }
-                  <p role="status" class="rounded-lg border border-amber-800/70 bg-amber-950/30 p-3 text-xs text-amber-200 sm:col-span-2">{{ 'keyValueStore.redisUnsupported' | i18n }}</p>
+                  <p role="status" class="rounded-lg border border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-300 sm:col-span-2">{{ 'keyValueStore.capabilities.redis' | i18n }}</p>
                 } @else {
                   <label class="block space-y-1 sm:col-span-2">
                     <span class="text-xs text-slate-300">{{ (form.providerId === 'consul' ? 'keyValueStore.fields.consulEndpoint' : 'keyValueStore.fields.endpoint') | i18n }}</span>
@@ -310,7 +310,7 @@
               <p role="status" class="rounded-lg border border-amber-800/70 bg-amber-950/30 p-3 text-xs text-amber-200">{{ 'keyValueStore.status.unavailableDetails' | i18n }}</p>
             }
             @if (instance.providerId === 'redis') {
-              <p role="status" class="rounded-lg border border-amber-800/70 bg-amber-950/30 p-3 text-xs text-amber-200">{{ 'keyValueStore.redisUnsupported' | i18n }}</p>
+              <p role="status" class="rounded-lg border border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-300">{{ 'keyValueStore.capabilities.redis' | i18n }}</p>
             }
             @if (connectionStatusKey(); as status) {
               <p role="status" class="rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-xs text-slate-300">{{ status | i18n }}</p>
@@ -325,6 +325,19 @@
                   }
                 </select>
               </label>
+            }
+
+            @if (instance.capabilities.list) {
+              <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px]">
+                <label class="block space-y-1">
+                  <span class="text-xs text-slate-300">{{ 'keyValueStore.list.prefix' | i18n }}</span>
+                  <input [ngModel]="listPrefix()" (ngModelChange)="onListPrefixChange($event)" [disabled]="!instance.available" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-xs text-slate-300">{{ 'keyValueStore.list.limit' | i18n }}</span>
+                  <input type="number" min="1" max="1000" step="1" [ngModel]="listLimit()" (ngModelChange)="listLimit.set(+$event)" [disabled]="!instance.available" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+                </label>
+              </div>
             }
 
             <section class="space-y-3 rounded-lg border border-slate-800 bg-slate-950/40 p-3">
@@ -361,7 +374,12 @@
               <div class="flex flex-wrap gap-2 border-t border-slate-800 pt-3">
                 @for (operation of supportedOperations; track operation) {
                   <button type="button" (click)="execute(operation)" [disabled]="!canExecute(operation) || isExecuting() || operation !== 'health' && instance.paths.length > 0 && !selectedPathId()" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-[11px] text-slate-200 hover:border-sky-500/50 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40">
-                    {{ operationLabelKey(operation) | i18n }}
+                    {{ (operation === 'list' ? listButtonLabelKey() : operationLabelKey(operation)) | i18n }}
+                  </button>
+                }
+                @if (instance.capabilities.list && listCursor()) {
+                  <button type="button" (click)="restartList()" [disabled]="isExecuting()" class="rounded-lg border border-slate-700 px-3 py-2 text-[11px] text-slate-300 hover:bg-slate-700 disabled:opacity-40">
+                    {{ 'keyValueStore.list.restart' | i18n }}
                   </button>
                 }
               </div>
@@ -388,6 +406,17 @@
                   }
                   @if (response.result.value !== undefined && response.result.value !== null) {
                     <pre class="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-900 p-2 font-mono text-[11px]">{{ response.result.value }}</pre>
+                  }
+                  @if (response.operation === 'list') {
+                    @if (response.result.keys?.length) {
+                      <ul class="max-h-64 space-y-1 overflow-auto rounded bg-slate-900 p-2 font-mono text-[11px]">
+                        @for (key of response.result.keys; track $index) {
+                          <li class="break-all">{{ key }}</li>
+                        }
+                      </ul>
+                    } @else {
+                      <p>{{ 'keyValueStore.list.empty' | i18n }}</p>
+                    }
                   }
                 </div>
               }

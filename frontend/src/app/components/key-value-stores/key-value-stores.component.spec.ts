@@ -56,7 +56,7 @@ describe('KeyValueStoresComponent', () => {
         {id: 'consul', displayName: 'Consul', supported: true},
         {id: 'vault', displayName: 'Vault', supported: true},
         {id: 'openbao', displayName: 'OpenBao', supported: true},
-        {id: 'redis', displayName: 'Redis', supported: false},
+        {id: 'redis', displayName: 'Redis', supported: true},
         {id: 'future-provider', displayName: 'Future Provider', supported: true},
       ])),
       getTemplates: vi.fn(() => of([])),
@@ -105,13 +105,13 @@ describe('KeyValueStoresComponent', () => {
     const component = fixture.componentInstance as any;
 
     expect(component.supportedProviders().map((provider: any) => provider.id)).toEqual([
-      'consul', 'vault', 'openbao',
+      'consul', 'vault', 'openbao', 'redis',
     ]);
     expect(component.configurableProviders().map((provider: any) => provider.id)).toEqual([
       'consul', 'vault', 'openbao', 'redis',
     ]);
-    expect(component.isTemplateConfigurable({providerId: 'redis', supported: false})).toBe(true);
-    expect(component.isProviderSupportedInUi({id: 'redis', displayName: 'Redis', supported: false})).toBe(false);
+    expect(component.isTemplateConfigurable({providerId: 'redis', supported: true})).toBe(true);
+    expect(component.isProviderSupportedInUi({id: 'redis', displayName: 'Redis', supported: true})).toBe(true);
     expect(component.isProviderSupportedInUi({
       id: 'future-provider', displayName: 'Future Provider', supported: true,
     })).toBe(false);
@@ -133,7 +133,7 @@ describe('KeyValueStoresComponent', () => {
     expect(component.errorKey()).toBe('keyValueStore.errors.providerUnsupported');
   });
 
-  it('creates a Redis connection with secure settings but no operations', () => {
+  it('creates a Redis connection with supported operations and secure settings', () => {
     const component = fixture.componentInstance as any;
     component.openCreate();
     component.onProviderChange('redis');
@@ -144,7 +144,8 @@ describe('KeyValueStoresComponent', () => {
     component.form.redisUsername = 'yaata-user';
     component.form.redisTls = true;
     component.form.credential = 'redis-password';
-    expect(component.canConfigureOperation('get')).toBe(false);
+    expect(component.canConfigureOperation('get')).toBe(true);
+    expect(component.canConfigureOperation('list')).toBe(true);
 
     component.saveInstance();
 
@@ -161,7 +162,7 @@ describe('KeyValueStoresComponent', () => {
         timeoutSeconds: 3,
       },
       credential: 'redis-password',
-      operations: [],
+      operations: ['get', 'set', 'delete', 'exists', 'list', 'health'],
       grants: [],
     }));
   });
@@ -183,26 +184,105 @@ describe('KeyValueStoresComponent', () => {
     expect(storeService.createInstance).not.toHaveBeenCalled();
   });
 
-  it('allows owners to edit unsupported Redis connection settings but never execute', () => {
+  it('executes bounded Redis list pages and uses the next opaque cursor', () => {
     const component = fixture.componentInstance as any;
     const redisInstance = {
       ...storeInstance,
       providerId: 'redis',
-      supported: false,
-      available: false,
+      redis: {
+        host: '10.2.3.6', port: 6379, database: 0, username: null,
+        tls: true, allowInsecureLoopback: false, timeoutSeconds: 3,
+      },
+      operations: ['get', 'list'],
+      capabilities: {...storeInstance.capabilities, list: true},
+    };
+    storeService.execute
+      .mockReturnValueOnce(of({
+        instanceId: redisInstance.id,
+        operation: 'list',
+        storeKind: 'kv',
+        result: {keys: ['app/a'], nextCursor: 'opaque-page-2'},
+      }))
+      .mockReturnValueOnce(of({
+        instanceId: redisInstance.id,
+        operation: 'list',
+        storeKind: 'kv',
+        result: {keys: ['app/b'], nextCursor: null},
+      }));
+    component.selectInstance(redisInstance);
+    component.onListPrefixChange('app/');
+    component.listLimit.set(25);
+
+    component.execute('list');
+
+    expect(storeService.execute).toHaveBeenLastCalledWith({
+      instanceId: redisInstance.id,
+      pathId: null,
+      operation: 'list',
+      key: null,
+      value: null,
+      options: {encoding: 'utf8', prefix: 'app/', cursor: null, limit: 25},
+    });
+    expect(component.listCursor()).toBe('opaque-page-2');
+    component.execute('list');
+    expect(storeService.execute).toHaveBeenLastCalledWith(expect.objectContaining({
+      options: expect.objectContaining({cursor: 'opaque-page-2'}),
+    }));
+    expect(component.listCursor()).toBeNull();
+
+    component.onListPrefixChange('other/');
+    expect(component.listCursor()).toBeNull();
+  });
+
+  it('requires a list prefix at the provider root and validates page limits', () => {
+    const component = fixture.componentInstance as any;
+    const redisInstance = {
+      ...storeInstance,
+      providerId: 'redis',
+      redis: {
+        host: '10.2.3.6', port: 6379, database: 0, username: null,
+        tls: true, allowInsecureLoopback: false, timeoutSeconds: 3,
+      },
+      operations: ['list'],
+      capabilities: {...storeInstance.capabilities, list: true},
+    };
+    component.selectInstance(redisInstance);
+    component.execute('list');
+    expect(component.operationErrorKey()).toBe('keyValueStore.errors.listPrefixRequired');
+    expect(storeService.execute).not.toHaveBeenCalled();
+
+    component.onListPrefixChange('app/');
+    component.listLimit.set(1001);
+    component.execute('list');
+    expect(component.operationErrorKey()).toBe('keyValueStore.errors.listLimitInvalid');
+    expect(storeService.execute).not.toHaveBeenCalled();
+  });
+
+  it('allows owners to edit and execute supported Redis operations', () => {
+    const component = fixture.componentInstance as any;
+    const redisInstance = {
+      ...storeInstance,
+      providerId: 'redis',
+      supported: true,
+      available: true,
       consul: null,
       redis: {
         host: '192.0.2.20', port: 6379, database: 0, username: null,
         tls: true, allowInsecureLoopback: false, timeoutSeconds: 3,
       },
-      operations: [],
-      capabilities: {...storeInstance.capabilities, get: false, set: false, delete: false, exists: false, health: false},
+      operations: ['get', 'set', 'delete', 'exists', 'list', 'health'],
+      capabilities: {
+        ...storeInstance.capabilities,
+        get: true, set: true, delete: true, exists: true, list: true, health: true,
+      },
     };
 
     expect(component.canEditConfiguration(redisInstance)).toBe(true);
     component.selectInstance(redisInstance);
-    expect(component.canExecute('get')).toBe(false);
-    expect(component.canConfigureOperation('get')).toBe(false);
+    expect(component.canExecute('get')).toBe(true);
+    expect(component.canExecute('list')).toBe(true);
+    expect(component.canConfigureOperation('get')).toBe(true);
+    expect(component.canConfigureOperation('list')).toBe(true);
   });
 
   it('sends an operation with the selected instance and exposes the result', () => {

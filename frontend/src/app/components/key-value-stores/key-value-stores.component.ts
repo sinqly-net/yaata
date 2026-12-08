@@ -50,7 +50,7 @@ interface StoreForm {
   grants: KeyValueStoreGrant[];
 }
 
-const supportedOperations: KeyValueOperation[] = ['get', 'set', 'delete', 'exists', 'health'];
+const supportedOperations: KeyValueOperation[] = ['get', 'set', 'delete', 'exists', 'list', 'health'];
 const configuredProviderIds = new Set<ConfiguredKeyValueProviderId>(['consul', 'vault', 'openbao', 'redis']);
 
 @Component({
@@ -84,6 +84,9 @@ export class KeyValueStoresComponent {
   protected readonly lastResult = signal<KeyValueOperationResponse | null>(null);
   protected readonly storeKey = signal('');
   protected readonly storeValue = signal('');
+  protected readonly listPrefix = signal('');
+  protected readonly listLimit = signal(100);
+  protected readonly listCursor = signal<string | null>(null);
   protected readonly encoding = signal<KeyValueEncoding>('utf8');
   protected readonly ifVersion = signal('');
   protected readonly readVersion = signal('');
@@ -244,7 +247,7 @@ export class KeyValueStoresComponent {
   protected onStoreKindChange(storeKind: 'kv' | 'secret') {
     if (this.form.providerId === 'redis') {
       this.form.storeKind = 'kv';
-      this.form.operations = [];
+      this.form.operations = ['get', 'set', 'delete', 'exists', 'list', 'health'];
       return;
     }
     this.form.storeKind = storeKind;
@@ -262,7 +265,7 @@ export class KeyValueStoresComponent {
     this.errorKey.set(null);
     if (providerId === 'redis') {
       this.form.storeKind = 'kv';
-      this.form.operations = [];
+      this.form.operations = ['get', 'set', 'delete', 'exists', 'list', 'health'];
     } else {
       this.onStoreKindChange(providerId === 'consul' ? 'kv' : 'secret');
     }
@@ -567,6 +570,8 @@ export class KeyValueStoresComponent {
     this.selectedPathId.set(instance.selectedPathId);
     if (!instance.capabilities.binaryValues) this.encoding.set('utf8');
     this.lastResult.set(null);
+    this.listPrefix.set('');
+    this.listCursor.set(null);
     this.readVersion.set('');
     this.ifVersion.set('');
     this.operationErrorKey.set(null);
@@ -577,18 +582,39 @@ export class KeyValueStoresComponent {
   protected selectPath(pathId: UUID | null) {
     const instance = this.selectedInstance();
     if (!instance || !pathId) {
+      this.listCursor.set(null);
+      this.lastResult.set(null);
       this.selectedPathId.set(null);
       if (instance) this.storeService.selectPath(instance.id, null).subscribe();
       return;
     }
     this.storeService.selectPath(instance.id, pathId).subscribe({
       next: () => {
+        this.listCursor.set(null);
+        this.lastResult.set(null);
         this.selectedPathId.set(pathId);
         this.selectedInstance.update(current => current ? {...current, selectedPathId: pathId} : null);
         this.instances.update(items => items.map(item => item.id === instance.id ? {...item, selectedPathId: pathId} : item));
       },
       error: () => this.operationErrorKey.set('keyValueStore.errors.pathSelection'),
     });
+  }
+
+  protected onListPrefixChange(prefix: string) {
+    this.listPrefix.set(prefix);
+    this.listCursor.set(null);
+    this.lastResult.set(null);
+  }
+
+  protected restartList() {
+    this.listCursor.set(null);
+    this.execute('list');
+  }
+
+  protected listButtonLabelKey(): string {
+    return this.listCursor()
+      ? 'keyValueStore.list.nextPage'
+      : 'keyValueStore.operations.list';
   }
 
   protected testConnection() {
@@ -619,6 +645,18 @@ export class KeyValueStoresComponent {
       this.operationErrorKey.set('keyValueStore.errors.keyRequired');
       return;
     }
+    if (operation === 'list') {
+      const selectedPath = instance.paths.find(path => path.id === this.selectedPathId());
+      if (!this.listPrefix() && !selectedPath?.basePath) {
+        this.operationErrorKey.set('keyValueStore.errors.listPrefixRequired');
+        return;
+      }
+      if (!Number.isInteger(this.listLimit()) || this.listLimit() < 1 || this.listLimit() > 1000) {
+        this.operationErrorKey.set('keyValueStore.errors.listLimitInvalid');
+        return;
+      }
+    }
+    const cursor = operation === 'list' ? this.listCursor() : null;
     this.isExecuting.set(true);
     this.operationErrorKey.set(null);
     this.lastResult.set(null);
@@ -630,6 +668,11 @@ export class KeyValueStoresComponent {
       value: operation === 'set' ? this.storeValue() : null,
       options: {
         encoding: instance.capabilities.binaryValues ? this.encoding() : 'utf8',
+        ...(operation === 'list' ? {
+          prefix: this.listPrefix(),
+          cursor,
+          limit: this.listLimit(),
+        } : {}),
         ...(operation === 'get' && instance.capabilities.versions && this.readVersion().trim()
           ? {version: this.readVersion().trim()}
           : {}),
@@ -641,6 +684,7 @@ export class KeyValueStoresComponent {
       next: result => {
         this.isExecuting.set(false);
         this.lastResult.set(result);
+        if (operation === 'list') this.listCursor.set(result.result.nextCursor ?? null);
         if (result.result.value !== undefined && result.result.value !== null) {
           this.storeValue.set(result.result.value);
           this.encoding.set(result.result.encoding ?? this.encoding());
@@ -724,14 +768,16 @@ export class KeyValueStoresComponent {
   }
 
   protected canConfigureOperation(operation: KeyValueOperation): boolean {
-    if (this.isFormOpen() && this.form.providerId === 'redis') return false;
+    if (this.isFormOpen() && this.form.providerId === 'redis') {
+      return supportedOperations.includes(operation);
+    }
     const instance = this.selectedInstance();
     if (instance) return instance.capabilities[operation];
     const template = this.selectedTemplate();
     if (template) return this.isTemplateConfigurable(template) && template.operations.includes(operation);
-    return this.form.providerId !== 'redis'
-      && this.isConfiguredProvider(this.form.providerId)
-      && supportedOperations.includes(operation);
+    return this.isConfiguredProvider(this.form.providerId)
+      && supportedOperations.includes(operation)
+      && (this.form.providerId === 'redis' || operation !== 'list');
   }
 
   protected operationLabelKey(operation: KeyValueOperation): string {

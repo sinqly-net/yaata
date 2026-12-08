@@ -300,8 +300,6 @@ class KeyValueStoreTemplateConfig(BaseModel):
         if self.provider_id == "redis":
             if self.store_kind != KeyValueStoreKind.KV:
                 raise ValueError("Redis stores must use the key-value store kind")
-            if any(self.permissions.values()):
-                raise ValueError("Unsupported Redis templates cannot grant operations")
             if self.token_env is not None:
                 raise ValueError("Redis templates must use passwordEnv, not tokenEnv")
         elif self.password_env is not None:
@@ -445,10 +443,6 @@ class KeyValueStoreInstanceCreate(BaseModel):
             raise ValueError("Vault-compatible stores must use the secret store kind")
         if self.provider_id == "redis" and self.store_kind != KeyValueStoreKind.KV:
             raise ValueError("Redis stores must use the key-value store kind")
-        if self.provider_id == "redis" and (
-            any(self.operations or []) or any(grant.operations for grant in self.grants)
-        ):
-            raise ValueError("Unsupported Redis stores cannot grant operations")
         if self.store_kind == KeyValueStoreKind.SECRET and not (
             self.template_id or self.credential
         ):

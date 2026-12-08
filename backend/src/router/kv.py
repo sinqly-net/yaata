@@ -1,6 +1,7 @@
 import logging
 import os
 import uuid
+from contextlib import suppress
 from datetime import datetime
 from typing import List, Optional
 from uuid import UUID
@@ -38,6 +39,7 @@ from services.key_value_store import (
     execute_provider_operation,
     key_value_store_registry,
     operation_permissions,
+    resolve_scoped_prefix,
     template_permissions,
     resolve_scoped_key,
     sanitize_provider_error,
@@ -151,16 +153,19 @@ async def _connection(instance: KeyValueStoreInstance, user: User):
     template = _template_for_instance(instance, user.id)
     provider_id = instance.provider_id
     if template is not None:
-        settings = (
-            template.consul
-            if provider_id == "consul"
-            else template.vault if provider_id in {"vault", "openbao"} else None
-        )
+        settings = {
+            "consul": template.consul,
+            "vault": template.vault,
+            "openbao": template.vault,
+            "redis": template.redis,
+        }.get(provider_id)
         if settings is None:
             raise KeyValueStoreError(
                 "unsupported_operation", "This store provider is not supported.", 501
             )
         token = decrypt_credential(instance.encrypted_credential)
+        if provider_id == "redis" and token is None and template.password_env:
+            token = os.environ.get(template.password_env)
         if token is None and template.token_env:
             token = os.environ.get(template.token_env)
         if instance.store_kind == KeyValueStoreKind.SECRET and not token:
@@ -171,11 +176,12 @@ async def _connection(instance: KeyValueStoreInstance, user: User):
             )
     else:
         try:
-            settings_model = (
-                ConsulInstanceSettings
-                if provider_id == "consul"
-                else VaultInstanceSettings
-            )
+            settings_model = {
+                "consul": ConsulInstanceSettings,
+                "vault": VaultInstanceSettings,
+                "openbao": VaultInstanceSettings,
+                "redis": RedisInstanceSettings,
+            }[provider_id]
             settings = settings_model.model_validate(instance.settings)
         except Exception as error:
             raise KeyValueStoreError(
@@ -327,7 +333,11 @@ async def _instance_dto(
             key_value_store_registry.capabilities_for(
                 instance.provider_id,
                 KeyValueStoreKind(instance.store_kind),
-                vault_settings,
+                (
+                    vault_settings
+                    if instance.provider_id in {"vault", "openbao"}
+                    else redis_settings
+                ),
             )
             if available
             else key_value_store_registry.capabilities_for(
@@ -539,22 +549,19 @@ async def create_store_instance(
                 status_code=400, detail="Redis providers require key-value stores"
             )
         operations = (
-            []
-            if data.provider_id == "redis"
+            data.operations
+            if data.operations is not None
             else (
-                data.operations
-                if data.operations is not None
-                else (
-                    [KeyValueOperation.GET, KeyValueOperation.HEALTH]
-                    if data.store_kind == KeyValueStoreKind.SECRET
-                    else [
-                        KeyValueOperation.GET,
-                        KeyValueOperation.SET,
-                        KeyValueOperation.DELETE,
-                        KeyValueOperation.EXISTS,
-                        KeyValueOperation.HEALTH,
-                    ]
-                )
+                [KeyValueOperation.GET, KeyValueOperation.HEALTH]
+                if data.store_kind == KeyValueStoreKind.SECRET
+                else [
+                    KeyValueOperation.GET,
+                    KeyValueOperation.SET,
+                    KeyValueOperation.DELETE,
+                    KeyValueOperation.EXISTS,
+                    *([KeyValueOperation.LIST] if data.provider_id == "redis" else []),
+                    KeyValueOperation.HEALTH,
+                ]
             )
         )
         settings_data = provider_settings.model_dump(mode="json", by_alias=True)
@@ -630,11 +637,6 @@ async def update_store_instance(
                 raise HTTPException(
                     status_code=400,
                     detail="Store settings do not match the configured provider",
-                )
-            if data.operations or data.grants:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Unsupported Redis stores cannot grant operations",
                 )
             settings = data.redis
         else:
@@ -776,6 +778,7 @@ async def test_store_connection(
         raise HTTPException(
             status_code=403, detail="Store health check is not authorized"
         )
+    adapter = None
     try:
         settings, token = await _connection(instance, user)
         adapter = await key_value_store_registry.create_adapter(
@@ -804,6 +807,12 @@ async def test_store_connection(
                 "provider_unavailable", "The provider is unavailable.", 502
             )
         ) from None
+    finally:
+        if adapter is not None:
+            close = getattr(adapter, "aclose", None)
+            if close is not None:
+                with suppress(Exception):
+                    await close()
     return {"healthy": result.healthy}
 
 
@@ -846,7 +855,15 @@ async def execute_store_operation(
             else (
                 VaultInstanceSettings.model_validate(instance.settings)
                 if instance.provider_id in {"vault", "openbao"}
-                else None
+                else (
+                    template.redis
+                    if template is not None and instance.provider_id == "redis"
+                    else (
+                        RedisInstanceSettings.model_validate(instance.settings)
+                        if instance.provider_id == "redis"
+                        else None
+                    )
+                )
             )
         ),
     )
@@ -886,6 +903,21 @@ async def execute_store_operation(
             },
         )
 
+    list_prefix = None
+    scope_prefix = None
+    cursor_scope = None
+    if request.operation == KeyValueOperation.LIST:
+        try:
+            list_prefix, scope_prefix = resolve_scoped_prefix(
+                instance.paths, request.path_id, options.prefix
+            )
+        except KeyValueStoreError as error:
+            raise _http_error(error) from error
+        cursor_scope = (
+            f"{instance.id}:{user.id}:{request.path_id or 'root'}:{list_prefix}"
+        )
+
+    adapter = None
     try:
         settings, token = await _connection(instance, user)
         adapter = await key_value_store_registry.create_adapter(
@@ -901,6 +933,14 @@ async def execute_store_operation(
             operation = adapter.delete(key, request.options)
         elif request.operation == KeyValueOperation.EXISTS:
             operation = adapter.exists(key, request.options)
+        elif request.operation == KeyValueOperation.LIST:
+            operation = adapter.list(
+                prefix=list_prefix,
+                cursor=options.cursor,
+                limit=options.limit or 100,
+                scope_prefix=scope_prefix,
+                cursor_scope=cursor_scope,
+            )
         else:
             raise KeyValueStoreError(
                 "unsupported_operation", "This operation is not supported.", 501
@@ -928,6 +968,12 @@ async def execute_store_operation(
                 "provider_unavailable", "The provider is unavailable.", 502
             )
         ) from None
+    finally:
+        if adapter is not None:
+            close = getattr(adapter, "aclose", None)
+            if close is not None:
+                with suppress(Exception):
+                    await close()
 
     logger.info(
         "KV operation completed user_id=%s instance_id=%s store_kind=%s operation=%s",

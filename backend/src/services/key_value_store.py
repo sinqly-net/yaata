@@ -184,6 +184,8 @@ class KeyValueStoreAdapter(Protocol):
 
     async def exists(self, key: str, options): ...
 
+    async def list(self, prefix: str, cursor: Optional[str], limit: int, **kwargs): ...
+
 
 @dataclass(frozen=True)
 class ResolvedStoreAccess:
@@ -371,14 +373,63 @@ def resolve_scoped_key(
     return resolved_key
 
 
+def resolve_scoped_prefix(paths, path_id: Optional[UUID], prefix: Optional[str]):
+    try:
+        parsed_paths = [KeyValuePath.model_validate(path) for path in paths]
+    except (TypeError, ValueError) as error:
+        raise KeyValueStoreError(
+            "configuration_required", "The configured store paths are invalid.", 409
+        ) from error
+
+    relative_prefix = prefix or ""
+    try:
+        validate_relative_store_path(relative_prefix, allow_empty=True)
+    except ValueError as error:
+        raise KeyValueStoreError(
+            "invalid_request", "The list prefix must be a safe relative path.", 400
+        ) from error
+
+    if not parsed_paths:
+        if path_id is not None:
+            raise KeyValueStoreError(
+                "invalid_request", "This store has no configured paths.", 400
+            )
+        base_path = ""
+    else:
+        if path_id is None:
+            raise KeyValueStoreError(
+                "invalid_request", "Select a store path before listing keys.", 400
+            )
+        path = next((item for item in parsed_paths if item.id == path_id), None)
+        if path is None:
+            raise KeyValueStoreError(
+                "not_found", "The selected store path was not found.", 404
+            )
+        base_path = path.base_path
+
+    scope_prefix = f"{base_path}/" if base_path else ""
+    scoped_prefix = f"{scope_prefix}{relative_prefix}"
+    if not scoped_prefix:
+        raise KeyValueStoreError(
+            "invalid_request", "A relative list prefix is required.", 400
+        )
+    try:
+        validate_relative_store_path(scoped_prefix)
+    except ValueError as error:
+        raise KeyValueStoreError(
+            "invalid_request", "The list prefix must be a safe relative path.", 400
+        ) from error
+    return scoped_prefix, scope_prefix
+
+
 class KeyValueStoreRegistry:
     """Fixed provider registry; client input never selects an import path or class."""
 
     MAX_TRACKED_INSTANCE_LIMITS = 1000
 
     def __init__(self):
-        self._providers = {"consul", "vault", "openbao"}
-        self._adapter_provider_ids = frozenset({"consul", "vault", "openbao"})
+        self._providers = {"consul", "vault", "openbao", "redis"}
+        self._adapter_provider_ids = frozenset({"consul", "vault", "openbao", "redis"})
         self._configurable_provider_ids = frozenset(
             {"consul", "vault", "openbao", "redis"}
         )
@@ -433,6 +484,24 @@ class KeyValueStoreRegistry:
                 binaryValues=True,
                 storeKind=store_kind,
             )
+        if (
+            provider_id == "redis"
+            and store_kind == KeyValueStoreKind.KV
+            and isinstance(settings, RedisInstanceSettings)
+        ):
+            return KeyValueStoreCapabilities(
+                get=True,
+                set=True,
+                delete=True,
+                exists=True,
+                list=True,
+                health=True,
+                ttl=False,
+                versions=False,
+                conditionalWrite=False,
+                binaryValues=True,
+                storeKind=KeyValueStoreKind.KV,
+            )
         return KeyValueStoreCapabilities(storeKind=store_kind)
 
     async def create_adapter(
@@ -446,7 +515,54 @@ class KeyValueStoreRegistry:
             raise KeyValueStoreError(
                 "unsupported_operation", "This store provider is not supported.", 501
             )
+        expected_settings = {
+            "consul": ConsulInstanceSettings,
+            "vault": VaultInstanceSettings,
+            "openbao": VaultInstanceSettings,
+            "redis": RedisInstanceSettings,
+        }[provider_id]
+        if not isinstance(settings, expected_settings):
+            raise KeyValueStoreError(
+                "configuration_required", "The store configuration is incomplete.", 409
+            )
         validate_provider_network(settings)
+        if provider_id == "redis":
+            async with self._client_lock:
+                if (
+                    connection_key is not None
+                    and connection_key not in self._instance_limits
+                    and len(self._instance_limits) >= self.MAX_TRACKED_INSTANCE_LIMITS
+                ):
+                    raise KeyValueStoreError(
+                        "capacity_exceeded",
+                        "The server has reached its configured store connection limit.",
+                        503,
+                    )
+                limiter = (
+                    self._instance_limits.setdefault(
+                        connection_key,
+                        asyncio.Semaphore(MAX_CONCURRENT_OPERATIONS_PER_INSTANCE),
+                    )
+                    if connection_key is not None
+                    else None
+                )
+                if not hasattr(self, "_redis_limiter"):
+                    self._redis_limiter = asyncio.Semaphore(MAX_PROVIDER_CONNECTIONS)
+                redis_limiter = self._redis_limiter
+                if not hasattr(self, "_redis_cursor_store"):
+                    from services.redis_key_value_store import RedisScanCursorStore
+
+                    self._redis_cursor_store = RedisScanCursorStore()
+                cursor_store = self._redis_cursor_store
+            from services.redis_key_value_store import RedisKeyValueStoreAdapter
+
+            return RedisKeyValueStoreAdapter(
+                settings,
+                token,
+                limiter=limiter,
+                global_limiter=redis_limiter,
+                cursor_store=cursor_store,
+            )
         async with self._client_lock:
             if self._client is None or self._client.is_closed:
                 limits = httpx.Limits(
@@ -508,6 +624,12 @@ class KeyValueStoreRegistry:
                 await self._client.aclose()
             self._client = None
             self._instance_limits.clear()
+            if hasattr(self, "_redis_cursor_store"):
+                await self._redis_cursor_store.clear()
+            if hasattr(self, "_redis_limiter"):
+                del self._redis_limiter
+            if hasattr(self, "_redis_cursor_store"):
+                del self._redis_cursor_store
 
 
 key_value_store_registry = KeyValueStoreRegistry()

@@ -68,12 +68,17 @@ class KeyValueStoreSecurityTests(unittest.TestCase):
             with self.assertRaises(KeyValueStoreError):
                 validate_provider_network(redis_settings)
 
-    def test_redis_is_configurable_but_has_no_adapter(self):
+    def test_redis_is_registered_with_string_store_capabilities(self):
         self.assertTrue(key_value_store_registry.is_configurable("redis"))
-        self.assertFalse(key_value_store_registry.is_supported("redis"))
-        self.assertFalse(
-            key_value_store_registry.capabilities_for("redis", KeyValueStoreKind.KV).get
+        self.assertTrue(key_value_store_registry.is_supported("redis"))
+        capabilities = key_value_store_registry.capabilities_for(
+            "redis",
+            KeyValueStoreKind.KV,
+            RedisInstanceSettings(host="192.0.2.10", tls=True),
         )
+        self.assertTrue(capabilities.get)
+        self.assertTrue(capabilities.list)
+        self.assertFalse(capabilities.ttl)
 
     def test_permissions_are_instance_and_user_specific(self):
         owner_id = uuid4()
@@ -379,7 +384,7 @@ class KeyValueRouterTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             {item["id"] for item in providers if item["supported"]},
-            {"consul", "vault", "openbao"},
+            {"consul", "vault", "openbao", "redis"},
         )
 
     async def test_registry_capabilities_match_vault_engine_version(self):
@@ -552,7 +557,7 @@ class KeyValueRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(
             next(item for item in providers if item["id"] == "openbao")["supported"]
         )
-        self.assertFalse(
+        self.assertTrue(
             next(item for item in providers if item["id"] == "redis")["supported"]
         )
 

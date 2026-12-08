@@ -12,6 +12,7 @@ from router.kv import list_store_instances, router
 from schemas.key_value_store import (
     ConsulInstanceSettings,
     KeyValueOperation,
+    KeyValueOperationResult,
     KeyValuePath,
     KeyValueStoreCapabilities,
     KeyValueStoreInstanceDTO,
@@ -65,19 +66,23 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
             ),
             paths=[KeyValuePath.model_validate(path) for path in instance.paths],
             selectedPathId=None,
-            operations=(
-                [] if instance.provider_id == "redis" else [KeyValueOperation.GET]
-            ),
+            operations=[KeyValueOperation.GET],
             grants={},
             capabilities=KeyValueStoreCapabilities(
                 storeKind=KeyValueStoreKind(instance.store_kind),
-                get=instance.provider_id != "redis",
+                get=True,
+                set=instance.provider_id == "redis",
+                delete=instance.provider_id == "redis",
+                exists=instance.provider_id == "redis",
+                list=instance.provider_id == "redis",
+                health=instance.provider_id == "redis",
+                binaryValues=instance.provider_id == "redis",
             ),
             hasCredential=has_credential,
             isOwner=True,
             canManage=True,
-            supported=instance.provider_id != "redis",
-            available=instance.provider_id != "redis",
+            supported=True,
+            available=True,
         )
 
     async def test_validation_errors_redact_inputs_for_create_update_and_operations(
@@ -209,7 +214,7 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("credential", response.json())
         self.assertNotIn(credential, response.text)
 
-    async def test_redis_create_encrypts_password_and_has_no_supported_operations(self):
+    async def test_redis_create_encrypts_password_and_enables_operations(self):
         workspace_id = uuid4()
         credential = "redis-password-do-not-return"
         with (
@@ -235,7 +240,7 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
                         "allowInsecureLoopback": True,
                     },
                     "credential": credential,
-                    "operations": [],
+                    "operations": ["get", "set", "exists", "list", "health"],
                     "paths": [],
                     "grants": [],
                 },
@@ -247,7 +252,10 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stored.store_kind, "kv")
         self.assertEqual(stored.settings["host"], "127.0.0.1")
         self.assertEqual(stored.settings["database"], 2)
-        self.assertEqual(stored.permissions[str(self.user.id)]["operations"], [])
+        self.assertEqual(
+            stored.permissions[str(self.user.id)]["operations"],
+            ["get", "set", "exists", "list", "health"],
+        )
         self.assertNotEqual(stored.encrypted_credential, credential)
         with patch.object(
             config, "key_value_store_encryption_key", "test-key-for-encryption"
@@ -256,21 +264,24 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
                 decrypt_credential(stored.encrypted_credential), credential
             )
         self.assertEqual(response.json()["redis"]["username"], "yaata-user")
-        self.assertFalse(response.json()["supported"])
-        self.assertFalse(response.json()["available"])
-        self.assertEqual(response.json()["operations"], [])
-        self.assertFalse(response.json()["capabilities"]["get"])
+        self.assertTrue(response.json()["supported"])
+        self.assertTrue(response.json()["available"])
+        self.assertEqual(
+            response.json()["operations"], ["get", "set", "exists", "list", "health"]
+        )
+        self.assertTrue(response.json()["capabilities"]["get"])
+        self.assertTrue(response.json()["capabilities"]["list"])
         self.assertTrue(response.json()["hasCredential"])
         self.assertNotIn(credential, response.text)
         self.assertEqual(validate_network.call_count, 2)
 
-    async def test_redis_provider_is_listed_as_configurable_but_not_supported(self):
+    async def test_redis_provider_is_listed_as_supported(self):
         response = await self.client.get("/kv/providers")
         self.assertEqual(response.status_code, 200, response.text)
         redis_provider = next(
             provider for provider in response.json() if provider["id"] == "redis"
         )
-        self.assertFalse(redis_provider["supported"])
+        self.assertTrue(redis_provider["supported"])
 
     async def test_redis_update_keeps_credentials_and_changes_connection_settings(self):
         instance_id = uuid4()
@@ -325,12 +336,15 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(instance.settings["host"], "192.0.2.11")
         self.assertEqual(instance.settings["database"], 3)
         self.assertEqual(instance.encrypted_credential, encrypted_credential)
-        self.assertFalse(response.json()["supported"])
-        self.assertEqual(response.json()["operations"], [])
+        self.assertTrue(response.json()["supported"])
+        self.assertEqual(response.json()["operations"], ["get"])
         self.assertNotIn(encrypted_credential, response.text)
 
-    async def test_redis_operation_is_rejected_before_adapter_creation(self):
+    async def test_redis_list_uses_selected_path_and_rejects_root_scan_without_prefix(
+        self,
+    ):
         instance_id = uuid4()
+        path_id = uuid4()
         instance = SimpleNamespace(
             id=instance_id,
             owner_id=self.user.id,
@@ -338,10 +352,62 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
             provider_id="redis",
             store_kind="kv",
             template_id=None,
-            permissions={str(self.user.id): {"operations": ["get"]}},
-            paths=[],
-            settings={"host": "192.0.2.10"},
+            permissions={str(self.user.id): {"operations": ["list"]}},
+            paths=[{"id": str(path_id), "name": "team", "basePath": "team"}],
+            settings={"host": "127.0.0.1", "tls": False, "allowInsecureLoopback": True},
         )
+        adapter = SimpleNamespace(
+            list=AsyncMock(
+                return_value=KeyValueOperationResult(
+                    keys=["keys/a"], nextCursor="opaque"
+                )
+            ),
+            aclose=AsyncMock(),
+        )
+        with (
+            patch("router.kv._instance_or_404", new=AsyncMock(return_value=instance)),
+            patch("router.kv.require_workspace_access", new=AsyncMock()),
+            patch("router.kv._selected_path_id", new=AsyncMock(return_value=path_id)),
+            patch(
+                "router.kv._connection",
+                new=AsyncMock(
+                    return_value=(
+                        RedisInstanceSettings(
+                            host="127.0.0.1", tls=False, allowInsecureLoopback=True
+                        ),
+                        "private-password",
+                    )
+                ),
+            ),
+            patch(
+                "router.kv.key_value_store_registry.create_adapter",
+                new=AsyncMock(return_value=adapter),
+            ) as create_adapter,
+        ):
+            response = await self.client.post(
+                "/kv/operations",
+                json={
+                    "instanceId": str(instance_id),
+                    "pathId": str(path_id),
+                    "operation": "list",
+                    "options": {"prefix": "keys/", "limit": 1},
+                },
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        create_adapter.assert_awaited_once()
+        adapter.list.assert_awaited_once_with(
+            prefix="team/keys/",
+            cursor=None,
+            limit=1,
+            scope_prefix="team/",
+            cursor_scope=f"{instance_id}:{self.user.id}:{path_id}:team/keys/",
+        )
+        self.assertEqual(response.json()["result"]["keys"], ["keys/a"])
+        self.assertEqual(response.json()["result"]["nextCursor"], "opaque")
+        adapter.aclose.assert_awaited_once()
+
+        adapter.list.reset_mock()
+        instance.paths = []
         with (
             patch("router.kv._instance_or_404", new=AsyncMock(return_value=instance)),
             patch("router.kv.require_workspace_access", new=AsyncMock()),
@@ -353,11 +419,11 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
                 "/kv/operations",
                 json={
                     "instanceId": str(instance_id),
-                    "operation": "get",
-                    "key": "feature/status",
+                    "pathId": str(path_id),
+                    "operation": "list",
                 },
             )
-        self.assertEqual(response.status_code, 501, response.text)
+        self.assertEqual(response.status_code, 400, response.text)
         create_adapter.assert_not_awaited()
 
     async def test_update_rejects_settings_for_a_different_provider_without_mutation(

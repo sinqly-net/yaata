@@ -100,7 +100,7 @@ class KeyValueStoreSchemaTests(unittest.TestCase):
                     options={"prefix": prefix},
                 )
 
-    def test_redis_configuration_is_validated_without_enabling_operations(self):
+    def test_redis_configuration_is_validated_with_supported_operations(self):
         with self.assertRaises(ValidationError):
             KeyValueStoreInstanceCreate(
                 workspaceId=uuid4(),
@@ -143,18 +143,12 @@ class KeyValueStoreSchemaTests(unittest.TestCase):
             storeKind="kv",
             redis=settings,
             credential="redis-password",
-            operations=[],
+            operations=["get", "list"],
         )
         self.assertEqual(request.redis.host, "2001:db8::10")
-        with self.assertRaises(ValidationError):
-            KeyValueStoreInstanceCreate(
-                workspaceId=uuid4(),
-                providerId="redis",
-                displayName="Redis",
-                storeKind="kv",
-                redis=settings,
-                operations=["get"],
-            )
+        self.assertEqual(
+            request.operations, [KeyValueOperation.GET, KeyValueOperation.LIST]
+        )
         with self.assertRaises(ValidationError):
             KeyValueStoreInstanceCreate(
                 workspaceId=uuid4(),
@@ -164,7 +158,9 @@ class KeyValueStoreSchemaTests(unittest.TestCase):
                 redis=settings,
             )
 
-    def test_redis_templates_can_reference_server_password_without_grants(self):
+    def test_redis_templates_can_reference_password_and_grant_supported_operations(
+        self,
+    ):
         user_id = uuid4()
         template = KeyValueStoreTemplateConfig(
             id="redis-dev",
@@ -173,22 +169,16 @@ class KeyValueStoreSchemaTests(unittest.TestCase):
             storeKind="kv",
             workspaceId=uuid4(),
             allowedUserIds=[user_id],
+            permissions={user_id: ["get", "list"]},
             redis={"host": "192.0.2.10", "tls": True},
             passwordEnv="REDIS_PASSWORD",
         )
         self.assertEqual(template.redis.host, "192.0.2.10")
         self.assertEqual(template.password_env, "REDIS_PASSWORD")
-        with self.assertRaises(ValidationError):
-            KeyValueStoreTemplateConfig(
-                id="redis-dev",
-                providerId="redis",
-                displayName="Development Redis",
-                storeKind="kv",
-                workspaceId=uuid4(),
-                allowedUserIds=[user_id],
-                permissions={user_id: ["get"]},
-                redis={"host": "192.0.2.10"},
-            )
+        self.assertEqual(
+            template.permissions[user_id],
+            [KeyValueOperation.GET, KeyValueOperation.LIST],
+        )
 
         request = KeyValueOperationRequest(
             instanceId=uuid4(),

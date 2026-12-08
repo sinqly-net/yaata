@@ -16,6 +16,7 @@ from schemas.key_value_store import (
     KeyValueEncoding,
     KeyValueOperationOptions,
     KeyValueStoreKind,
+    RedisInstanceSettings,
     VaultInstanceSettings,
 )
 from services.key_value_store import KeyValueStoreError, KeyValueStoreRegistry
@@ -175,25 +176,20 @@ class KeyValueStoreContractTests(unittest.IsolatedAsyncioTestCase):
                     or (provider_id in {"vault", "openbao"} and version == 2),
                 )
 
-        self.assertFalse(registry.is_supported("redis"))
-        unsupported = registry.capabilities_for("redis", KeyValueStoreKind.KV)
-        self.assertFalse(
-            any(
-                getattr(unsupported, operation)
-                for operation in (
-                    "get",
-                    "set",
-                    "delete",
-                    "exists",
-                    "list",
-                    "health",
-                    "ttl",
-                    "versions",
-                    "conditional_write",
-                    "binary_values",
-                )
-            )
+        redis_capabilities = registry.capabilities_for(
+            "redis",
+            KeyValueStoreKind.KV,
+            RedisInstanceSettings(host="192.0.2.10", tls=True),
         )
+        self.assertTrue(registry.is_supported("redis"))
+        self.assertTrue(redis_capabilities.get)
+        self.assertTrue(redis_capabilities.set)
+        self.assertTrue(redis_capabilities.delete)
+        self.assertTrue(redis_capabilities.exists)
+        self.assertTrue(redis_capabilities.list)
+        self.assertTrue(redis_capabilities.health)
+        self.assertFalse(redis_capabilities.ttl)
+        self.assertFalse(redis_capabilities.conditional_write)
         with self.assertRaises(KeyValueStoreError):
             await registry.create_adapter("redis", self._settings("consul", None), None)
 

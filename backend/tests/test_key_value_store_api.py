@@ -18,7 +18,7 @@ from schemas.key_value_store import (
     KeyValueStoreKind,
     VaultInstanceSettings,
 )
-from services.key_value_store import decrypt_credential
+from services.key_value_store import KeyValueStoreError, decrypt_credential
 from utils.current_user import get_current_user
 
 
@@ -493,6 +493,91 @@ class KeyValueStoreApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 403, response.text)
         create_adapter.assert_not_awaited()
         adapter.health.assert_not_awaited()
+
+    async def test_unknown_provider_failure_is_redacted_at_the_api_boundary(self):
+        instance_id = uuid4()
+        instance = SimpleNamespace(
+            id=instance_id,
+            owner_id=self.user.id,
+            workspace_id=uuid4(),
+            provider_id="consul",
+            store_kind="kv",
+            template_id=None,
+            permissions={str(self.user.id): {"operations": ["get"]}},
+            paths=[],
+        )
+        adapter = SimpleNamespace(
+            get=AsyncMock(
+                side_effect=KeyValueStoreError(
+                    "unrecognized_provider_error",
+                    "token=private-token value=private-value",
+                    500,
+                )
+            )
+        )
+
+        with (
+            patch("router.kv._instance_or_404", new=AsyncMock(return_value=instance)),
+            patch("router.kv.require_workspace_access", new=AsyncMock()),
+            patch(
+                "router.kv._connection",
+                new=AsyncMock(
+                    return_value=(
+                        ConsulInstanceSettings(baseUrl="https://192.0.2.10:8501"),
+                        "private-token",
+                    )
+                ),
+            ),
+            patch(
+                "router.kv.key_value_store_registry.create_adapter",
+                new=AsyncMock(return_value=adapter),
+            ),
+        ):
+            response = await self.client.post(
+                "/kv/operations",
+                json={
+                    "instanceId": str(instance_id),
+                    "operation": "get",
+                    "key": "service/url",
+                },
+            )
+
+        self.assertEqual(response.status_code, 502, response.text)
+        self.assertEqual(response.json()["detail"]["code"], "provider_unavailable")
+        self.assertNotIn("private-token", response.text)
+        self.assertNotIn("private-value", response.text)
+
+    async def test_list_is_disabled_before_provider_adapter_creation(self):
+        instance_id = uuid4()
+        instance = SimpleNamespace(
+            id=instance_id,
+            owner_id=self.user.id,
+            workspace_id=uuid4(),
+            provider_id="consul",
+            store_kind="kv",
+            template_id=None,
+            permissions={str(self.user.id): {"operations": ["list"]}},
+            paths=[],
+        )
+
+        with (
+            patch("router.kv._instance_or_404", new=AsyncMock(return_value=instance)),
+            patch("router.kv.require_workspace_access", new=AsyncMock()),
+            patch(
+                "router.kv.key_value_store_registry.create_adapter", new=AsyncMock()
+            ) as create_adapter,
+        ):
+            response = await self.client.post(
+                "/kv/operations",
+                json={
+                    "instanceId": str(instance_id),
+                    "operation": "list",
+                    "options": {"prefix": "apps", "limit": 20},
+                },
+            )
+
+        self.assertEqual(response.status_code, 501, response.text)
+        create_adapter.assert_not_awaited()
 
 
 if __name__ == "__main__":

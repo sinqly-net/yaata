@@ -3,7 +3,7 @@ import base64
 import hashlib
 import ipaddress
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Protocol
+from typing import Any, Awaitable, Dict, List, Optional, Protocol
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -22,6 +22,11 @@ from schemas.key_value_store import (
     validate_relative_store_path,
 )
 
+MAX_PROVIDER_RESPONSE_BYTES = 1024 * 1024
+MAX_PROVIDER_CONNECTIONS = 100
+MAX_PROVIDER_KEEPALIVE_CONNECTIONS = 20
+MAX_CONCURRENT_OPERATIONS_PER_INSTANCE = 10
+
 
 class KeyValueStoreError(Exception):
     def __init__(self, code: str, message: str, status_code: int = 400):
@@ -29,6 +34,140 @@ class KeyValueStoreError(Exception):
         self.code = code
         self.message = message
         self.status_code = status_code
+
+
+_SAFE_ERROR_DEFINITIONS = {
+    "configuration_required": (
+        None,
+        "The store configuration is incomplete or unavailable.",
+    ),
+    "configuration_error": (503, "The store configuration is unavailable."),
+    "forbidden": (403, "The provider denied this operation."),
+    "provider_forbidden": (403, "The provider denied this operation."),
+    "invalid_request": (400, "The provider rejected the operation."),
+    "not_found": (404, "The requested key was not found."),
+    "unsupported_operation": (501, "This store operation is not supported."),
+    "capacity_exceeded": (503, "The store service is at capacity."),
+    "timeout": (504, "The provider operation timed out."),
+    "provider_unavailable": (502, "The provider is unavailable."),
+    "provider_response_too_large": (
+        502,
+        "The provider response exceeds the configured limit.",
+    ),
+    "response_too_large": (
+        502,
+        "The provider response exceeds the configured limit.",
+    ),
+    "provider_response_invalid": (
+        502,
+        "The provider returned an invalid response.",
+    ),
+    "provider_error": (502, "The provider returned an invalid response."),
+    "conflict": (409, "The value changed before the operation could complete."),
+    "rate_limited": (429, "The provider rate limit was reached."),
+    "value_too_large": (413, "The value exceeds the configured limit."),
+}
+
+
+def sanitize_provider_error(error: KeyValueStoreError) -> KeyValueStoreError:
+    if error.code == "invalid_request" and error.status_code == 413:
+        return KeyValueStoreError(
+            "invalid_request", "The value exceeds the configured limit.", 413
+        )
+    if error.code == "value_too_large" and error.status_code == 502:
+        return KeyValueStoreError(
+            "provider_response_too_large",
+            "The provider response exceeds the configured limit.",
+            502,
+        )
+    definition = _SAFE_ERROR_DEFINITIONS.get(error.code)
+    if definition is None:
+        return KeyValueStoreError(
+            "provider_unavailable", "The provider is unavailable.", 502
+        )
+    status_code, message = definition
+    if status_code is None:
+        status_code = error.status_code if error.status_code in {409, 503} else 409
+    code = {
+        "provider_forbidden": "forbidden",
+        "response_too_large": "provider_response_too_large",
+        "provider_error": "provider_response_invalid",
+    }.get(error.code, error.code)
+    return KeyValueStoreError(code, message, status_code)
+
+
+async def execute_provider_operation(
+    operation: Awaitable[Any], timeout_seconds: float
+) -> Any:
+    try:
+        return await asyncio.wait_for(operation, timeout=timeout_seconds)
+    except (TimeoutError, httpx.TimeoutException):
+        raise KeyValueStoreError(
+            "timeout", "The provider operation timed out.", 504
+        ) from None
+    except KeyValueStoreError as error:
+        raise sanitize_provider_error(error) from None
+    except Exception:
+        raise KeyValueStoreError(
+            "provider_unavailable", "The provider is unavailable.", 502
+        ) from None
+
+
+class BoundedProviderTransport(httpx.AsyncBaseTransport):
+    """Buffer only bounded, uncompressed provider responses before adapters see them."""
+
+    def __init__(
+        self,
+        inner: httpx.AsyncBaseTransport,
+        max_bytes: int = MAX_PROVIDER_RESPONSE_BYTES,
+    ):
+        self.inner = inner
+        self.max_bytes = max_bytes
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        request.headers["Accept-Encoding"] = "identity"
+        response = await self.inner.handle_async_request(request)
+        encoding = response.headers.get("content-encoding", "identity").strip().lower()
+        if encoding not in {"", "identity"}:
+            await response.aclose()
+            return httpx.Response(502, request=request)
+
+        content_length = response.headers.get("content-length")
+        if content_length is not None:
+            try:
+                if int(content_length) < 0 or int(content_length) > self.max_bytes:
+                    await response.aclose()
+                    return httpx.Response(502, request=request)
+            except ValueError:
+                await response.aclose()
+                return httpx.Response(502, request=request)
+
+        body = bytearray()
+        try:
+            if response.is_stream_consumed:
+                content = response.content
+                if len(content) > self.max_bytes:
+                    return httpx.Response(502, request=request)
+                body.extend(content)
+            else:
+                async for chunk in response.aiter_raw():
+                    if len(body) + len(chunk) > self.max_bytes:
+                        return httpx.Response(502, request=request)
+                    body.extend(chunk)
+            headers = httpx.Headers(response.headers)
+            headers.pop("content-encoding", None)
+            return httpx.Response(
+                response.status_code,
+                headers=headers,
+                content=bytes(body),
+                extensions=response.extensions,
+                request=request,
+            )
+        finally:
+            await response.aclose()
+
+    async def aclose(self) -> None:
+        await self.inner.aclose()
 
 
 class KeyValueStoreAdapter(Protocol):
@@ -274,10 +413,20 @@ class KeyValueStoreRegistry:
         validate_provider_network(settings)
         async with self._client_lock:
             if self._client is None or self._client.is_closed:
+                limits = httpx.Limits(
+                    max_connections=MAX_PROVIDER_CONNECTIONS,
+                    max_keepalive_connections=MAX_PROVIDER_KEEPALIVE_CONNECTIONS,
+                )
                 self._client = httpx.AsyncClient(
-                    limits=httpx.Limits(
-                        max_connections=100, max_keepalive_connections=20
+                    transport=BoundedProviderTransport(
+                        httpx.AsyncHTTPTransport(
+                            verify=True,
+                            trust_env=False,
+                            limits=limits,
+                            retries=0,
+                        )
                     ),
+                    limits=limits,
                     verify=True,
                     trust_env=False,
                     follow_redirects=False,
@@ -294,7 +443,8 @@ class KeyValueStoreRegistry:
                         503,
                     )
                 limiter = self._instance_limits.setdefault(
-                    connection_key, asyncio.Semaphore(10)
+                    connection_key,
+                    asyncio.Semaphore(MAX_CONCURRENT_OPERATIONS_PER_INSTANCE),
                 )
         if provider_id == "consul":
             from services.consul_key_value_store import ConsulKeyValueStoreAdapter

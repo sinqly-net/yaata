@@ -34,10 +34,12 @@ from services.key_value_store import (
     KeyValueStoreError,
     decrypt_credential,
     encrypt_credential,
+    execute_provider_operation,
     key_value_store_registry,
     operation_permissions,
     template_permissions,
     resolve_scoped_key,
+    sanitize_provider_error,
     validate_provider_network,
     workspace_templates,
 )
@@ -69,6 +71,7 @@ router = APIRouter(
 
 
 def _http_error(error: KeyValueStoreError) -> HTTPException:
+    error = sanitize_provider_error(error)
     return HTTPException(
         status_code=error.status_code,
         detail={"code": error.code, "message": error.message},
@@ -730,15 +733,29 @@ async def test_store_connection(
         adapter = await key_value_store_registry.create_adapter(
             instance.provider_id, settings, token, connection_key=str(instance.id)
         )
-        result = await adapter.health()
+        result = await execute_provider_operation(
+            adapter.health(), settings.timeout_seconds
+        )
     except KeyValueStoreError as error:
+        error = sanitize_provider_error(error)
         logger.info(
             "KV connection test failed user_id=%s instance_id=%s code=%s",
             user.id,
             instance.id,
             error.code,
         )
-        raise _http_error(error) from error
+        raise _http_error(error) from None
+    except Exception:
+        logger.warning(
+            "KV connection test failed user_id=%s instance_id=%s code=provider_unavailable",
+            user.id,
+            instance.id,
+        )
+        raise _http_error(
+            KeyValueStoreError(
+                "provider_unavailable", "The provider is unavailable.", 502
+            )
+        ) from None
     return {"healthy": result.healthy}
 
 
@@ -827,20 +844,22 @@ async def execute_store_operation(
             instance.provider_id, settings, token, connection_key=str(instance.id)
         )
         if request.operation == KeyValueOperation.HEALTH:
-            result = await adapter.health()
+            operation = adapter.health()
         elif request.operation == KeyValueOperation.GET:
-            result = await adapter.get(key, request.options)
+            operation = adapter.get(key, request.options)
         elif request.operation == KeyValueOperation.SET:
-            result = await adapter.set(key, request.value, request.options)
+            operation = adapter.set(key, request.value, request.options)
         elif request.operation == KeyValueOperation.DELETE:
-            result = await adapter.delete(key, request.options)
+            operation = adapter.delete(key, request.options)
         elif request.operation == KeyValueOperation.EXISTS:
-            result = await adapter.exists(key, request.options)
+            operation = adapter.exists(key, request.options)
         else:
             raise KeyValueStoreError(
                 "unsupported_operation", "This operation is not supported.", 501
             )
+        result = await execute_provider_operation(operation, settings.timeout_seconds)
     except KeyValueStoreError as error:
+        error = sanitize_provider_error(error)
         logger.info(
             "KV operation failed user_id=%s instance_id=%s operation=%s code=%s",
             user.id,
@@ -848,7 +867,19 @@ async def execute_store_operation(
             request.operation.value,
             error.code,
         )
-        raise _http_error(error) from error
+        raise _http_error(error) from None
+    except Exception:
+        logger.warning(
+            "KV operation failed user_id=%s instance_id=%s operation=%s code=provider_unavailable",
+            user.id,
+            instance.id,
+            request.operation.value,
+        )
+        raise _http_error(
+            KeyValueStoreError(
+                "provider_unavailable", "The provider is unavailable.", 502
+            )
+        ) from None
 
     logger.info(
         "KV operation completed user_id=%s instance_id=%s store_kind=%s operation=%s",
